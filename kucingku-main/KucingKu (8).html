@@ -205,20 +205,6 @@ nav .on.pop svg{animation:ni .7s cubic-bezier(.2,1.2,.3,1)}
 .cfc{position:relative;flex:none;width:240px;scroll-snap-align:center;text-align:center;background:var(--c);border:1px solid var(--ln);border-radius:30px;padding:22px 18px 18px;box-shadow:var(--sh);will-change:transform}
 .cfc h2{margin-top:12px}.cfc .x{position:absolute;top:10px;right:10px}
 .cfa{width:84px;margin:auto;filter:drop-shadow(0 12px 10px rgba(30,64,175,.3))}
-/* peta 3D + bangunan + pin */
-.mp3{perspective:900px}
-.mp3i{position:relative;transform-style:preserve-3d;transform-origin:50% 92%;transform:rotateX(42deg) scale(.94);animation:mps 10s ease-in-out infinite alternate}
-@keyframes mps{from{transform:rotateX(42deg) rotateZ(-4deg) scale(.94)}to{transform:rotateX(42deg) rotateZ(4deg) scale(.94)}}
-.bd3{position:absolute;transform-style:preserve-3d;transform-origin:50% 50% 0;animation:bup .9s cubic-bezier(.2,1.3,.3,1) backwards}
-@keyframes bup{from{transform:scale3d(1,1,0)}}
-.bd3 i,.pin3 i{position:absolute;display:block}
-.bd3 .tp{inset:0;transform:translateZ(var(--h));filter:brightness(1.12)}
-.bd3 .s{left:0;top:100%;width:100%;height:var(--h);transform-origin:50% 0;transform:rotateX(90deg);filter:brightness(.8)}
-.bd3 .e{left:100%;top:0;height:100%;width:var(--h);transform-origin:0 50%;transform:rotateY(-90deg);filter:brightness(.6)}
-.pin3{position:absolute;width:0;height:0;transform-style:preserve-3d}
-.pin3 .pg{left:-14px;top:-6px;width:28px;height:12px;border-radius:50%;background:rgba(20,10,60,.4);filter:blur(2px)}
-.pin3 .pb{left:-14px;top:-36px;width:28px;height:36px;transform-origin:50% 100%;transform:rotateX(-90deg);animation:pnb 1.8s ease-in-out infinite;filter:drop-shadow(0 4px 4px rgba(0,0,0,.3))}
-@keyframes pnb{50%{translate:0 0 12px}}
 /* konfeti 3D */
 #fx{position:absolute;inset:0;pointer-events:none;z-index:95;perspective:600px;overflow:hidden;border-radius:inherit}
 #fx i{position:absolute;display:block;width:16px;height:16px;margin:-8px;animation:fy 1.4s cubic-bezier(.2,.7,.4,1) forwards}
@@ -226,7 +212,7 @@ nav .on.pop svg{animation:ni .7s cubic-bezier(.2,1.2,.3,1)}
 @keyframes fy{0%{transform:translate3d(0,0,0) rotate3d(1,1,0,0deg) scale(.3);opacity:1}
 40%{transform:translate3d(calc(var(--dx)*.6),var(--dy),calc(var(--dz)*.6)) rotate3d(1,1,0,var(--r1)) scale(1)}
 100%{transform:translate3d(var(--dx),calc(var(--dy) + 320px),var(--dz)) rotate3d(1,.5,.3,var(--r2)) scale(.8);opacity:0}}
-@media(prefers-reduced-motion:reduce){.mp3i,.b3s,.cni{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.b3s,.cni{animation:none!important}}
 
 /* ===== LAYER 2: kustom kucing + tab Biaya ===== */
 .cat3d .ge{filter:drop-shadow(0 0 7px var(--eg,rgba(255,201,60,.75)))}
@@ -365,7 +351,7 @@ S.cat3=`<div class="cat3d"><svg viewBox="0 0 200 290" aria-hidden="true"><defs><
 <g class="hd"><g class="eL"><path d="M38 84C28 48 32 22 46 16C58 14 78 30 90 44Z" fill="url(#kf)" stroke="url(#kr)" stroke-width="1.5"/><path d="M45 66C42 46 44 33 49 29C56 31 68 39 76 47Z" fill="url(#kp)" opacity=".85"/></g><g class="eR"><path d="M162 84C172 48 168 22 154 16C142 14 122 30 110 44Z" fill="url(#kf)" stroke="url(#kr)" stroke-width="1.5"/><path d="M155 66C158 46 156 33 151 29C144 31 132 39 124 47Z" fill="url(#kp)" opacity=".85"/></g><path d="M28 106C28 62 62 38 100 38C138 38 172 62 172 106C172 142 140 166 100 166C60 166 28 142 28 106Z" fill="url(#kf)" stroke="url(#kr)" stroke-width="1.5"/><ellipse cx="78" cy="62" rx="26" ry="12" fill="#fff" opacity=".1" transform="rotate(-20 78 62)"/><g transform="translate(68 106)" class="ge"><g class="ey2"><ellipse rx="19" ry="21" fill="url(#ke)"/><g clip-path="url(#kc)"><g class="tr"><ellipse class="pu" rx="4" ry="19" fill="#050a18"/></g></g><circle cx="-7" cy="-9" r="5.5" fill="#fff" opacity=".9"/></g></g><g transform="translate(132 106)" class="ge"><g class="ey2"><ellipse rx="19" ry="21" fill="url(#ke)"/><g clip-path="url(#kc)"><g class="tr"><ellipse class="pu" rx="4" ry="19" fill="#050a18"/></g></g><circle cx="-7" cy="-9" r="5.5" fill="#fff" opacity=".9"/></g></g><path d="M93 126Q100 121 107 126Q105 134 100 136Q95 134 93 126Z" fill="#ff8fb0"/><path d="M100 136V142M100 142Q93 148 86 144M100 142Q107 148 114 144" stroke="#9db4e0" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M70 132Q46 126 22 128M70 138Q46 142 24 150M130 132Q154 126 178 128M130 138Q154 142 176 150" stroke="#fff" stroke-opacity=".5" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>
 <path d="M64 160Q100 182 136 160L134 172Q100 194 66 172Z" fill="#2563eb"/><circle cx="100" cy="190" r="9" fill="#ffc93c" stroke="#b8861f" stroke-width="1.4"/><path d="M93 191H107" stroke="#8a6212" stroke-width="1.4"/></svg></div>`;
 function chart(d){const mx=Math.max(...d),mn=Math.min(...d)-.3,p=d.map((x,i)=>[20+i*(300/Math.max(1,d.length-1)),90-(x-mn)/(mx-mn||1)*70]);return `<svg viewBox="0 0 340 110" width="100%"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#ffb82e"/></linearGradient></defs><polyline points="${p.join(' ')}" fill="none" stroke="url(#lg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>${p.map((q,i)=>`<circle cx="${q[0]}" cy="${q[1]}" r="5" fill="#fff" stroke="#2563eb" stroke-width="3"/><text x="${q[0]}" y="106" font-size="10" fill="#5a6b8c" text-anchor="middle">${d[i]}</text>`).join('')}</svg>`}
-function mapv(){return `<svg viewBox="0 0 340 230" width="100%" style="border-radius:20px;display:block"><rect width="340" height="230" fill="${S.dk?'#0e1b3d':'#dbe8ff'}"/><path d="M0 70H340M0 160H340M90 0V230M240 0V230" stroke="${S.dk?'#1d3a7a':'#fff'}" stroke-width="12"/><rect x="100" y="175" width="60" height="45" rx="10" fill="${S.dk?'#1d3a7a':'#c3d6f5'}"/><circle cx="170" cy="115" r="68" fill="rgba(43,196,138,.2)" stroke="#2bc48a" stroke-width="3" stroke-dasharray="7 5"/></svg>`}
+function mapv(){const p=S.trackedPosition||S.gpsPosition||S.zone?.center;if(!p)return `<div class="card" style="height:230px;display:grid;place-items:center;text-align:center;color:var(--m)">Peta akan menampilkan lokasi GPS yang diterima.<br>Belum ada koordinat pelacak.</div>`;const lat=Number(p.latitude),lon=Number(p.longitude);if(!Number.isFinite(lat)||!Number.isFinite(lon))return `<div class="card" style="height:230px;display:grid;place-items:center;color:var(--m)">Koordinat lokasi tidak valid.</div>`;return `<div id="tracker-live-map" style="width:100%;height:280px;overflow:hidden;border-radius:20px"></div><div id="tracker-live-coords" class="m" style="margin-top:8px">Lokasi GPS: ${lat.toFixed(6)}, ${lon.toFixed(6)}</div>`}
 const T=[['Beranda','home'],['Rawat','care'],['Lacak','pin'],['Komunitas','users'],['Profil','user']];
 function R(){const y=$('#sc').scrollTop;$('#ph').className=S.dk?'dk':'';$('#nv').innerHTML=T.map((t,i)=>`<div class="${S.tab==i?'on':''}" onclick="S.tab=${i};R();$('#sc').scrollTop=0">${I(t[1],21)}${t[0]}</div>`).join('');$('#sc').innerHTML=[home,care,track,com,prof][S.tab]();$('#sc').scrollTop=y;tilt()}
 function tilt(){const c=$('#sc .cat3d');if(!c)return;$('#sc').onpointermove=e=>{const r=c.getBoundingClientRect(),k=a=>Math.max(-1,Math.min(1,a)),x=k((e.clientX-r.left-r.width/2)/160),y=k((e.clientY-r.top-r.height/2)/200);c.style.transform=`perspective(600px) rotateY(${x*14}deg) rotateX(${-y*10}deg)`;c.style.setProperty('--px',x);c.style.setProperty('--py',y)}}
@@ -526,14 +512,9 @@ chart=function(d){
   return `<div class="b3"><div class="b3s">${d.map((x,i)=>{const h=Math.round(18+(x-mn)/rg*(H-18));return `<div class="b3b ${i==d.length-1?'ls':''}" style="--h:${h}px;--w:30px;--d:26px;--i:${i}"><i class="f"></i><i class="r"></i><i class="t"></i><b>${x}</b></div>`}).join('')}</div></div>`;
 };
 
-/* ---- peta 3D: bidang miring, bangunan ekstrusi, pin melayang ---- */
-const bld=(x,y,w,d,h,c)=>`<div class="bd3" style="left:${x/3.4}%;top:${y/2.3}%;width:${w/3.4}%;height:${d/2.3}%;--h:${h}px"><i class="s" style="background:${c}"></i><i class="e" style="background:${c}"></i><i class="tp" style="background:${c}"></i></div>`;
+/* ---- Peta datar tanpa bangunan 3D ---- */
 const _mv=mapv;
-mapv=function(){
-  const cl=S.dk?['#1e40af','#2563eb','#3b82f6']:['#9cc2ff','#6aa6ff','#c9dcff'];
-  const B=[[16,12,56,40,30,0],[108,10,46,36,46,1],[256,14,60,36,24,2],[16,90,58,52,20,2],[258,96,56,50,38,1],[256,176,60,44,28,0],[14,176,58,44,22,1]];
-  return `<div class="mp3"><div class="mp3i">${_mv()}${B.map(b=>bld(b[0],b[1],b[2],b[3],b[4],cl[b[5]])).join('')}</div></div>`;
-};
+mapv=function(){return _mv()};
 
 /* ---- hero Beranda: partikel melayang berlapis kedalaman ---- */
 const PL=`<div class="pl" aria-hidden="true">${[['paw',8,14,18,.6],['heart',70,8,16,1],['spark',45,70,14,1.4],['paw',86,56,12,.3],['heart',36,9,12,1.1],['spark',60,34,12,.8]].map((p,i)=>`<i style="left:${p[1]}%;top:${p[2]}%;--z:${p[4]*40}px;--s:${p[3]}px;animation-delay:${-i*.9}s">${p[0]=='paw'?paw:I(p[0],p[3],1)}</i>`).join('')}</div>`;
@@ -772,16 +753,12 @@ $('#ph').addEventListener('click',e=>{
   c.classList.add('sp');toast('Meong~ Selamat datang di KucingKu');setTimeout(()=>c.classList.remove('sp'),1150);
 },true);
 
-/* ---- Beranda: foto kucing menggantikan kucing 3D ---- */
+/* ---- Beranda: foto kucing datar ---- */
 const _home=home;
 home=function(){
-  const c=cat(),ph=`<div class="ph3w"><div class="ph3" onclick="phTap(this)"><div class="pf">${c.photo?`<img src="${c.photo}" alt="Foto ${c.n}">`:`<div class="nop">${pawI(34)}<span>Tambah foto</span></div>`}</div></div>${c.id?`<span class="pid">ID ${fid(c.id)}</span>`:''}</div>`;
-  return _home().replace(/<div class="cat3d"[\s\S]*?<\/svg><\/div>/,()=>ph);
+  const c=cat(),photo=c.photo?`<img src="${c.photo}" alt="Foto ${c.n}" style="width:76px;height:76px;object-fit:cover;border-radius:18px">`:`<div style="width:76px;height:76px;border-radius:18px;display:grid;place-items:center;background:rgba(255,255,255,.18)">${pawI(34)}</div>`,tile=`<div style="width:76px;flex:none;text-align:center"><div onclick="pickPhoto(S.cur)" style="cursor:pointer">${photo}</div>${c.id?`<div style="font-size:10px;margin-top:5px;opacity:.75">ID ${fid(c.id)}</div>`:''}</div>`;
+  return _home().replace(/<div class="cat3d"[\s\S]*?<\/svg><\/div>/,()=>tile);
 };
-$('#ph').addEventListener('pointermove',e=>{document.querySelectorAll('.ph3').forEach(el=>{
-  const r=el.getBoundingClientRect();if(!r.width)return;const k=a=>Math.max(-1,Math.min(1,a));
-  el.style.setProperty('--px',k((e.clientX-r.left-r.width/2)/180));el.style.setProperty('--py',k((e.clientY-r.top-r.height/2)/220));
-})});
 
 /* ---- Rawat: pemilih kucing memakai foto ---- */
 care=function(){return `<h1>Rawat</h1><div class="m" style="margin-bottom:14px">Kelola kebutuhan harian kucingmu</div><div class="seg" style="background:none;border:0;padding:0 0 4px;gap:10px">${S.cats.map((c,i)=>`<div class="cs ${S.cur==i?'on':''}" onclick="S.cur=${i};R()">${av2(c,i,36)}<div><h3>${c.n}</h3><div class="m" style="font-size:11px">${c.r}</div></div></div>`).join('')}<div class="cs add" onclick="addCat()">${I('plus',18)}<h3>Tambah</h3></div></div>`+segs(0,['Kucing','Jadwal','Gizi','Kesehatan','Biaya'])+[kucing,jadwal,gizi,health,money][S.sub[0]]()};
@@ -1161,7 +1138,7 @@ feed=function(){
 };
 
 /* ---------- LACAK: Peta, Riwayat, Zona, Laporan ---------- */
-const _mv=mapv;mapv=function(){return _mv().replace('r="68"','r="'+(26+S.zone.r/500*70)+'"')};
+const _mv=mapv;mapv=function(){return _mv()};
 track=function(){return `<h1 style="margin-bottom:14px">Lacak</h1>`+cpick()+segs(2,['Peta','Riwayat','Zona','Laporan'])+[gps,riwayat,zona,lost][S.sub[2]]()};
 window.openTrackMaps=()=>window.openTrackedCatMaps();
 window.setSafeZoneCenter=()=>{const p=S.gpsPosition;if(!p)return toast('Tunggu sampai lokasi GPS tersedia');S.zone.center={latitude:p.latitude,longitude:p.longitude};S.gpsDistance=0;R();toast('Pusat zona aman diperbarui')};
@@ -1173,7 +1150,7 @@ gps=function(){
   const coords=point?`${Number(point.latitude).toFixed(6)}, ${Number(point.longitude).toFixed(6)}`:'Belum tersedia';
   const updated=point?new Date(point.created_at).toLocaleString('id-ID'):'Belum ada sinyal';
   return `<div class="card">${mapv()}<div class="r sb" style="margin-top:12px"><div><h3>${cat().n} · Pelacakan kalung</h3><div class="m">Lokasi dikirim dari perangkat Mode Kalung</div></div><span class="tag ${outside?'l':fresh?'f':''}">${outside?'Keluar zona aman (Waspada)':fresh?'Kalung aktif':'Menunggu sinyal kalung'}</span></div>
-  <div class="card" style="margin:12px 0;padding:12px;background:var(--c)"><div class="r sb"><div><b>Mode Kalung (Simulasi GPS)</b><div class="m" style="margin-top:4px">Aktifkan di HP yang digunakan sebagai pelacak.</div></div><b class="tg ${own?'on':''}" role="switch" aria-label="Aktifkan Mode Kalung" aria-checked="${own?'true':'false'}" onclick="toggleCollarMode()"></b></div><button class="btn s ${own?'d':'o'}" style="margin-top:10px" onclick="toggleCollarMode()">${own?'Nonaktifkan':'Aktifkan'} Mode Kalung (HP ini sebagai Pelacak)</button>${own?`<div class="tag f" style="margin-top:10px">HP ini sedang mengirim sinyal lokasi untuk ${cat().n}</div>`:''}${S.collarError?`<div class="empty" style="margin-top:10px">${clinicEscape(S.collarError)}</div>`:''}</div>
+  <div class="card" style="margin:12px 0;padding:12px;background:var(--c)"><div class="r sb"><div><b>Mode Kalung (Simulasi GPS)</b><div class="m" style="margin-top:4px">Aktifkan di HP yang digunakan sebagai pelacak.</div></div><b class="tg ${own?'on':''}" role="switch" aria-label="Aktifkan Mode Kalung" aria-checked="${own?'true':'false'}" onclick="toggleCollarMode()"></b></div><button class="btn s ${own?'d':'o'}" style="margin-top:10px" onclick="toggleCollarMode()">${own?'Nonaktifkan':'Aktifkan'} Mode Kalung (HP ini sebagai Pelacak)</button><button class="btn s o" style="margin-top:10px" onclick="createTrackerLink()">Bagikan Pelacak ke HP Lain</button>${S.trackerLink?`<div class="card" style="margin-top:10px"><h3>Tautan pelacak</h3><div class="m" style="word-break:break-all">${clinicEscape(S.trackerLink)}</div>${/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(S.trackerLink)?'<div class="empty" style="margin-top:8px">Tautan ini hanya bisa dibuka di perangkat ini. Untuk HP lain, aplikasi harus dipasang pada alamat HTTPS.</div>':''}<div class="ws" style="margin-top:10px"><button class="btn s" onclick="copyTrackerLink()">Salin Tautan</button><button class="btn s d" onclick="rotateTrackerLink()">Atur Ulang</button></div></div>`:''}${S.trackerStatus?`<div class="empty" style="margin-top:10px">${clinicEscape(S.trackerStatus)}</div>`:''}${own?`<div class="tag f" style="margin-top:10px">HP ini sedang mengirim sinyal lokasi untuk ${cat().n}</div>`:''}${S.collarError?`<div class="empty" style="margin-top:10px">${clinicEscape(S.collarError)}</div>`:''}</div>
   <div id="gps-error" class="empty" ${S.gpsError?'':'hidden'}>${clinicEscape(S.gpsError||'')}</div>
   ${outside?`<div class="card" style="border:1px solid rgba(255,92,122,.45);margin:12px 0"><h3 style="color:var(--rd)">Keluar zona aman (Waspada)</h3><div class="m" style="margin:6px 0 10px">Kucing berada sekitar ${Math.round(distance)} m dari pusat zona (radius ${z.r} m).</div><div class="ws"><button class="btn s" onclick="openTrackedCatMaps()">Navigasi ke Kucing</button><button class="btn s d" onclick="reportLostFromTracker()">Laporkan Hilang</button></div></div>`:''}
   <div class="li"><div class="ic">${I('pin',20)}</div><div><h3>Koordinat terakhir</h3><div class="m">${coords}</div></div></div>

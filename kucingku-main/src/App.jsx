@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Capacitor } from '@capacitor/core'
+import L from 'leaflet'
 import prototypeHtml from '../KucingKu (8).html?raw'
 import {
   getSession,
@@ -16,6 +17,11 @@ import {
   loadTodayCatLocations,
   subscribeToCatLocations,
   removeCatLocationsSubscription,
+  createTrackerCredentials,
+  insertTrackerLocation,
+  loadTrackerHistory,
+  subscribeToTrackerLocations,
+  removeTrackerLocationsSubscription,
   persistAppData,
   signIn,
   signOut,
@@ -24,6 +30,7 @@ import {
   updateProfile,
 } from './services/supabase'
 import { generateGeminiText } from './services/gemini'
+import 'leaflet/dist/leaflet.css'
 import './App.css'
 
 const collectionKeys = {
@@ -45,6 +52,15 @@ function localDateKey() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
+function buildTrackerLink(trackingId, token) {
+  const url = new URL(window.location.href)
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('tracker', trackingId)
+  url.searchParams.set('token', token)
+  return url.toString()
+}
+
 function parseIntegerAmount(value) {
   return Number(String(value ?? '').replace(/\D/g, '')) || 0
 }
@@ -59,6 +75,90 @@ function distanceMeters(first, second) {
       Math.cos(radians(second.latitude)) *
       Math.sin(longitudeDelta / 2) ** 2
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
+}
+
+let trackerMap
+let trackerMapElement
+let trackerMarker
+let trackerMarkerPhoto
+
+function removeTrackerMap() {
+  trackerMap?.remove()
+  trackerMap = undefined
+  trackerMapElement = undefined
+  trackerMarker = undefined
+  trackerMarkerPhoto = undefined
+}
+
+function createTrackerIcon(photo) {
+  const marker = document.createElement('span')
+  marker.className = 'tracker-cat-pin'
+  if (photo) {
+    const image = document.createElement('img')
+    image.src = photo
+    image.alt = 'Foto kucing yang dilacak'
+    marker.append(image)
+  } else {
+    marker.classList.add('tracker-cat-pin-fallback')
+  }
+  return L.divIcon({
+    className: 'tracker-cat-icon',
+    html: marker,
+    iconSize: [48, 48],
+    iconAnchor: [24, 24],
+  })
+}
+
+function syncTrackerMap(point, catPhoto) {
+  const element = document.querySelector('#tracker-live-map')
+  if (!element || !point) {
+    removeTrackerMap()
+    return
+  }
+  const coordinates = [Number(point.latitude), Number(point.longitude)]
+  if (!coordinates.every(Number.isFinite)) {
+    removeTrackerMap()
+    return
+  }
+  if (trackerMap && trackerMapElement === element) {
+    if (trackerMarkerPhoto !== catPhoto) {
+      trackerMarker.setIcon(createTrackerIcon(catPhoto))
+      trackerMarkerPhoto = catPhoto
+    }
+    const currentCoordinates = trackerMarker.getLatLng()
+    if (currentCoordinates.lat !== coordinates[0] || currentCoordinates.lng !== coordinates[1]) {
+      trackerMarker.setLatLng(coordinates)
+      const center = trackerMap.getCenter()
+      if (
+        distanceMeters(
+          { latitude: center.lat, longitude: center.lng },
+          { latitude: coordinates[0], longitude: coordinates[1] },
+        ) > 100
+      ) {
+        trackerMap.panTo(coordinates, { animate: false })
+      }
+    }
+    trackerMap.invalidateSize({ pan: false })
+    return
+  }
+  removeTrackerMap()
+  trackerMapElement = element
+  trackerMap = L.map(element, {
+    zoomControl: true,
+    attributionControl: true,
+    fadeAnimation: false,
+    zoomAnimation: false,
+    markerZoomAnimation: false,
+  }).setView(coordinates, 16, { animate: false })
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors',
+  }).addTo(trackerMap)
+  trackerMarkerPhoto = catPhoto
+  trackerMarker = L.marker(coordinates, {
+    icon: createTrackerIcon(catPhoto),
+    keyboard: false,
+  }).addTo(trackerMap)
 }
 
 function installLegacyApp(root) {
@@ -207,6 +307,9 @@ function App() {
           taskDate: state.taskDate ?? '',
           darkMode: state.dk ?? 0,
           settings: state.st ?? [],
+          trackerCode: state.trackerCode ?? '',
+          trackerToken: state.trackerToken ?? '',
+          trackerLink: state.trackerLink ?? '',
           zone: state.zone
             ? {
                 r: state.zone.r,
@@ -228,6 +331,88 @@ function App() {
       emptyLegacyData(state)
       state.replyTarget = null
       window.__kkUser = null
+
+      const trackerParams = new URLSearchParams(window.location.search)
+      const trackerCode = trackerParams.get('tracker')
+      const trackerToken = trackerParams.get('token')
+      if (trackerCode && trackerToken) {
+        const overlay = document.createElement('div')
+        overlay.style.cssText =
+          'position:fixed;inset:0;z-index:9999;background:#fff;padding:24px;font-family:sans-serif;text-align:center'
+        overlay.innerHTML =
+          '<h2>Pelacak Kucing Aktif</h2><p id="tracker-status">Menunggu izin lokasi…</p>' +
+          '<button id="tracker-start" style="padding:12px 18px;border:0;border-radius:10px;background:#ff6b81;color:#fff">Mulai Kirim Lokasi</button>'
+        document.body.append(overlay)
+
+        let trackerWatchId
+        let trackerSendInterval
+        let trackerSendInFlight = false
+        let lastTrackerPoint = null
+        const status = overlay.querySelector('#tracker-status')
+        const sendTrackerPoint = async (position) => {
+          if (trackerSendInFlight) return
+          const point = {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            altitude: position.coords.altitude ?? 0,
+            accuracy: position.coords.accuracy ?? 0,
+          }
+          if (lastTrackerPoint && Date.now() - lastTrackerPoint.sentAt < 3000) return
+          trackerSendInFlight = true
+          try {
+            await insertTrackerLocation(trackerCode, trackerToken, point)
+            lastTrackerPoint = { ...point, sentAt: Date.now() }
+            status.textContent =
+              `Lokasi terkirim: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`
+          } catch (error) {
+            status.textContent =
+              error instanceof Error ? `Gagal mengirim lokasi: ${error.message}` : 'Gagal mengirim lokasi.'
+          } finally {
+            trackerSendInFlight = false
+          }
+        }
+        const startTracker = () => {
+          if (
+            !window.isSecureContext &&
+            !['localhost', '127.0.0.1'].includes(window.location.hostname)
+          ) {
+            status.textContent = 'GPS memerlukan alamat HTTPS. Buka tautan dari versi HTTPS aplikasi.'
+            return
+          }
+          if (!navigator.geolocation) {
+            status.textContent = 'Browser ini tidak mendukung GPS.'
+            return
+          }
+          trackerWatchId ??= navigator.geolocation.watchPosition(
+            sendTrackerPoint,
+            (error) =>
+              (status.textContent =
+                error.code === 1
+                  ? 'Izin lokasi ditolak. Aktifkan izin lokasi browser.'
+                  : 'Lokasi belum tersedia. Periksa GPS perangkat.'),
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
+          )
+          if (trackerSendInterval === undefined) {
+            trackerSendInterval = window.setInterval(() => {
+                  navigator.geolocation.getCurrentPosition(
+                    sendTrackerPoint,
+                    (error) =>
+                      (status.textContent =
+                        error.code === 1
+                          ? 'Izin lokasi ditolak. Aktifkan izin lokasi browser.'
+                          : 'GPS belum memberi lokasi. Periksa sinyal GPS perangkat.'),
+                    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
+                  )
+            }, 3000)
+          }
+          overlay.querySelector('#tracker-start').textContent = 'Lokasi Sedang Dikirim'
+        }
+        overlay.querySelector('#tracker-start').addEventListener('click', startTracker)
+        window.addEventListener('pagehide', () => {
+          if (trackerWatchId !== undefined) navigator.geolocation.clearWatch(trackerWatchId)
+          window.clearInterval(trackerSendInterval)
+        }, { once: true })
+      }
       const socialRoot = document.createElement('div')
       socialRoot.id = 'kk-social-screen'
       socialRoot.hidden = true
@@ -242,6 +427,9 @@ function App() {
       let collarLastSentAt = 0
       let collarLastSentPoint = null
       let collarSendInFlight = false
+      let trackerHistoryInterval
+      let trackerRealtimeChannel
+      let trackerRealtimeKey = ''
       let trackerChannel
       let trackerKey = ''
       let trackerLoadVersion = 0
@@ -339,6 +527,12 @@ function App() {
         end.setDate(end.getDate() + 1)
         return { start: start.toISOString(), end: end.toISOString() }
       }
+      const stopTrackerRealtime = () => {
+        const channel = trackerRealtimeChannel
+        trackerRealtimeChannel = undefined
+        trackerRealtimeKey = ''
+        if (channel) void removeTrackerLocationsSubscription(channel).catch(showError)
+      }
       const syncTrackingData = () => {
         const cat = state.cats[state.cur]
         const shouldTrack =
@@ -348,6 +542,9 @@ function App() {
           (state.sub[2] === 0 || state.sub[2] === 1) &&
           cat?.trackingId
         if (!shouldTrack) {
+          window.clearInterval(trackerHistoryInterval)
+          trackerHistoryInterval = undefined
+          stopTrackerRealtime()
           if (trackerChannel) {
             const channel = trackerChannel
             trackerChannel = undefined
@@ -359,6 +556,141 @@ function App() {
           return
         }
         const key = `${activeUser.id}:${cat.trackingId}`
+        if (state.trackerCode !== cat.trackingId || !state.trackerToken) {
+          window.clearInterval(trackerHistoryInterval)
+          trackerHistoryInterval = undefined
+          stopTrackerRealtime()
+        }
+        if (state.trackerCode === cat.trackingId && state.trackerToken) {
+          if (trackerRealtimeKey !== key) {
+            stopTrackerRealtime()
+            trackerRealtimeKey = key
+            const trackerCode = state.trackerCode
+            const trackerToken = state.trackerToken
+            const receiveTrackerRow = (row) => {
+              if (trackerRealtimeKey !== key || row.tracker_code !== trackerCode) return
+              const point = {
+                id: row.id,
+                cat_id: row.tracker_code,
+                latitude: row.latitude,
+                longitude: row.longitude,
+                accuracy: row.accuracy,
+                battery_percent: 100,
+                created_at: row.created_at,
+              }
+              if (
+                !state.trackedPosition ||
+                Date.parse(point.created_at) >= Date.parse(state.trackedPosition.created_at)
+              ) {
+                state.trackedPosition = point
+              }
+              state.trackedHistory = [
+                point,
+                ...state.trackedHistory.filter((item) => item.id !== point.id),
+              ].slice(0, 100)
+              state.trackerStatus = `Realtime · lokasi diterima ${new Date(point.created_at).toLocaleTimeString('id-ID')}.`
+              window.R()
+            }
+            const loadTrackerData = () => {
+              void loadTrackerHistory(trackerCode, trackerToken, 100)
+                .then((rows) => {
+                  if (trackerRealtimeKey !== key) return
+                  if (!rows.length) {
+                    const status = 'Belum ada lokasi diterima dari HP pelacak.'
+                    if (state.trackerStatus !== status) {
+                      state.trackerStatus = status
+                      window.R()
+                    }
+                    return
+                  }
+                  const points = rows.map((row) => ({
+                    id: row.id,
+                    cat_id: row.tracker_code,
+                    latitude: row.latitude,
+                    longitude: row.longitude,
+                    accuracy: row.accuracy,
+                    battery_percent: 100,
+                    created_at: row.created_at,
+                  }))
+                  if (state.trackedPosition?.id === points[0].id) return
+                  if (
+                    !state.trackedPosition ||
+                    Date.parse(points[0].created_at) >= Date.parse(state.trackedPosition.created_at)
+                  ) {
+                    state.trackedPosition = points[0]
+                  }
+                  state.trackedHistory = points
+                  state.trackerStatus = `Lokasi diterima ${new Date(points[0].created_at).toLocaleTimeString('id-ID')}.`
+                  window.R()
+                })
+                .catch((error) => {
+                  if (trackerRealtimeKey !== key) return
+                  const status =
+                    error instanceof Error ? `Gagal membaca lokasi: ${error.message}` : 'Gagal membaca lokasi pelacak.'
+                  if (state.trackerStatus !== status) {
+                    state.trackerStatus = status
+                    showError(error)
+                    window.R()
+                  }
+                })
+            }
+            loadTrackerData()
+            trackerHistoryInterval = window.setInterval(loadTrackerData, 3000)
+            void subscribeToTrackerLocations(
+              trackerCode,
+              receiveTrackerRow,
+              (status, error) => {
+                if (trackerRealtimeKey !== key) return
+                if (status === 'SUBSCRIBED') {
+                  window.clearInterval(trackerHistoryInterval)
+                  trackerHistoryInterval = undefined
+                  state.trackerStatus = state.trackedPosition
+                    ? `Realtime aktif · lokasi terakhir ${new Date(state.trackedPosition.created_at).toLocaleTimeString('id-ID')}.`
+                    : 'Realtime aktif · menunggu lokasi dari HP pelacak.'
+                  window.R()
+                } else if (
+                  status === 'CHANNEL_ERROR' ||
+                  status === 'TIMED_OUT' ||
+                  status === 'CLOSED'
+                ) {
+                  if (trackerHistoryInterval === undefined) {
+                    loadTrackerData()
+                    trackerHistoryInterval = window.setInterval(loadTrackerData, 3000)
+                  }
+                  const detail =
+                    error instanceof Error
+                      ? error.message
+                      : `Koneksi realtime ${status.toLocaleLowerCase('id-ID')}.`
+                  const message = `${detail} Periksa migrasi tracker_realtime di Supabase.`
+                  if (state.trackerStatus !== message) {
+                    state.trackerStatus = message
+                    showError(error instanceof Error ? error : new Error(message))
+                    window.R()
+                  }
+                }
+              },
+            )
+              .then((channel) => {
+                if (trackerRealtimeKey !== key) {
+                  void removeTrackerLocationsSubscription(channel).catch(showError)
+                  return
+                }
+                trackerRealtimeChannel = channel
+              })
+              .catch((error) => {
+                if (trackerRealtimeKey !== key) return
+                if (trackerHistoryInterval === undefined) {
+                  loadTrackerData()
+                  trackerHistoryInterval = window.setInterval(loadTrackerData, 3000)
+                }
+                const message =
+                  error instanceof Error ? error.message : 'Koneksi realtime lokasi gagal.'
+                state.trackerStatus = message
+                showError(error instanceof Error ? error : new Error(message))
+                window.R()
+              })
+          }
+        }
         if (trackerKey !== key) {
           if (trackerChannel) void removeCatLocationsSubscription(trackerChannel).catch(showError)
           trackerKey = key
@@ -1161,6 +1493,48 @@ function App() {
         }
       }
       window.requestTrackLocation = requestLocation
+      window.createTrackerLink = async () => {
+        const cat = state.cats[state.cur]
+        if (!cat) {
+          window.toast('Tambahkan kucing terlebih dahulu.')
+          return
+        }
+        cat.trackingId ||= crypto.randomUUID()
+        try {
+          const token = await createTrackerCredentials(cat.trackingId)
+          state.trackerCode = cat.trackingId
+          state.trackerToken = token
+          state.trackerLink = buildTrackerLink(cat.trackingId, token)
+          window.R()
+          window.toast('Tautan pelacak berhasil dibuat. Kirim tautan ke HP lain.')
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (
+            message.includes('rotate_tracker_token') ||
+            message.includes('schema cache') ||
+            message.includes('could not find the function')
+          ) {
+            window.toast(
+              'Fitur pelacak belum aktif di Supabase. Terapkan migrasi tracker di SQL Editor terlebih dahulu.',
+            )
+            state.collarError =
+              'Migrasi pelacak belum diterapkan. Jalankan kedua file SQL tracker di Supabase SQL Editor.'
+            window.R()
+            return
+          }
+          showError(error)
+        }
+      }
+      window.rotateTrackerLink = () => {
+        state.trackerLink = ''
+        state.trackerToken = ''
+        void window.createTrackerLink()
+      }
+      window.copyTrackerLink = async () => {
+        if (!state.trackerLink) return
+        await navigator.clipboard.writeText(state.trackerLink)
+        window.toast('Tautan pelacak disalin.')
+      }
       window.toggleCollarMode = () => {
         const cat = state.cats[state.cur]
         if (!cat) {
@@ -1214,6 +1588,10 @@ function App() {
         window.clearInterval(dmPollTimer)
         window.clearTimeout(storyTimer)
         window.clearInterval(collarInterval)
+        window.clearInterval(trackerHistoryInterval)
+        trackerHistoryInterval = undefined
+        stopTrackerRealtime()
+        removeTrackerMap()
         stopLocationWatch()
         cancelClinicRequest()
         if (trackerChannel) void removeCatLocationsSubscription(trackerChannel).catch(showError)
@@ -1263,7 +1641,21 @@ function App() {
           if (!post.__rowId) post.__rowId = crypto.randomUUID()
         })
         syncCollarInterval()
+        const previousTrackerMap = document.querySelector('#tracker-live-map')
         const result = originalRender(...args)
+        const renderedTrackerMap = document.querySelector('#tracker-live-map')
+        if (previousTrackerMap && renderedTrackerMap && previousTrackerMap !== renderedTrackerMap) {
+          renderedTrackerMap.replaceWith(previousTrackerMap)
+        }
+        const currentTrackerMap = document.querySelector('#tracker-live-map')
+        if (currentTrackerMap) {
+          syncTrackerMap(
+            state.trackedPosition || state.gpsPosition || state.zone?.center,
+            state.cats[state.cur]?.photo,
+          )
+        } else {
+          removeTrackerMap()
+        }
         saveState(state)
         syncLocationWatch()
         syncClinicData()
@@ -1294,6 +1686,9 @@ function App() {
           cancelClinicRequest()
           window.clearInterval(collarInterval)
           collarInterval = undefined
+          window.clearInterval(trackerHistoryInterval)
+          trackerHistoryInterval = undefined
+          stopTrackerRealtime()
           if (trackerChannel) void removeCatLocationsSubscription(trackerChannel).catch(showError)
           trackerChannel = undefined
           trackerKey = ''
@@ -1402,6 +1797,12 @@ function App() {
         legacyState.gpsError = ''
         legacyState.collarTrackingCatId = null
         legacyState.collarError = ''
+        legacyState.trackerCode = loaded.preferences.trackerCode ?? ''
+        legacyState.trackerToken = loaded.preferences.trackerToken ?? ''
+        legacyState.trackerLink =
+          legacyState.trackerCode && legacyState.trackerToken
+            ? buildTrackerLink(legacyState.trackerCode, legacyState.trackerToken)
+            : loaded.preferences.trackerLink ?? ''
         legacyState.trackedPosition = null
         legacyState.trackedHistory = []
         const today = localDateKey()

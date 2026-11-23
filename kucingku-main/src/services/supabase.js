@@ -274,6 +274,59 @@ export async function removeCatLocationsSubscription(channel) {
   if (status !== 'ok') throw new Error(`Berhenti berlangganan lokasi gagal (${status}).`)
 }
 
+export async function createTrackerCredentials(trackerCode) {
+  if (!trackerCode) throw new Error('Kode pelacak wajib diisi.')
+  const { data, error } = await client().rpc('rotate_tracker_token', {
+    p_tracker_code: trackerCode,
+  })
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('Token pelacak tidak dapat dibuat.')
+  return data
+}
+
+export async function insertTrackerLocation(trackerCode, token, point) {
+  if (!trackerCode || !token) throw new Error('Kode atau token pelacak tidak valid.')
+  const { latitude, longitude, accuracy } = point
+  const { data, error } = await client().rpc('insert_tracker_location', {
+    p_tracker_code: trackerCode,
+    p_token: token,
+    p_latitude: latitude,
+    p_longitude: longitude,
+    p_altitude: point.altitude ?? 0,
+    p_accuracy: accuracy ?? 0,
+  })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function loadTrackerHistory(trackerCode, token, limit = 100) {
+  if (!trackerCode || !token) throw new Error('Kode atau token pelacak tidak valid.')
+  const { data, error } = await client().rpc('get_tracker_history', {
+    p_tracker_code: trackerCode,
+    p_token: token,
+    p_limit: limit,
+  })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function subscribeToTrackerLocations(trackerCode, onInsert, onStatus) {
+  if (!trackerCode) throw new Error('Kode pelacak wajib diisi.')
+  await client().realtime.setAuth()
+  return client()
+    .channel(`tracker:${trackerCode}`, { config: { private: true } })
+    .on('broadcast', { event: 'INSERT' }, (payload) => {
+      const row = payload?.new
+      if (row?.tracker_code === trackerCode) onInsert(row)
+    })
+    .subscribe(onStatus)
+}
+
+export async function removeTrackerLocationsSubscription(channel) {
+  const status = await client().removeChannel(channel)
+  if (status !== 'ok') throw new Error(`Berhenti berlangganan lokasi pelacak gagal (${status}).`)
+}
+
 export async function insertCommunityInteraction(userId, payload, rowId = crypto.randomUUID()) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum menyimpan.')
   await resultOrThrow(
