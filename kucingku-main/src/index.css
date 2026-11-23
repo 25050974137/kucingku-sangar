@@ -1,0 +1,26 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  margin: 0;
+}
+
+html {
+  height: 100%;
+  background: #dbe7fb;
+}
+
+body {
+  font-family: Figtree, system-ui, sans-serif;
+}
+
+#root {
+  min-height: 100dvh;
+}
