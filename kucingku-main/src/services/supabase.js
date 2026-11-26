@@ -149,7 +149,9 @@ export async function loadAppData(userId) {
   profileUserId = userId
   const collectionEntries = await Promise.all(
     Object.entries(tableFor).map(async ([key, table]) => {
-      let query = db.from(table).select('id,user_id,payload,created_at').order('created_at', { ascending: true })
+      const columns =
+        key === 'cats' ? 'id,cat_code,user_id,payload,created_at' : 'id,user_id,payload,created_at'
+      let query = db.from(table).select(columns).order('created_at', { ascending: true })
       if (key === 'stories') {
         query = query.gte('created_at', new Date(Date.now() - 86400000).toISOString())
       }
@@ -157,7 +159,7 @@ export async function loadAppData(userId) {
       const rows = data.map((record) => {
         let payload = normalizePublicRecord(key, record.payload, record.user_id, userId)
         if (key === 'cats' && payload && typeof payload === 'object') {
-          payload = { ...payload, trackingId: record.id }
+          payload = { ...payload, trackingId: record.id, catCode: record.cat_code }
         }
         if (key === 'fd' && Array.isArray(payload) && !payload[4]) {
           payload = [...payload, record.created_at.slice(0, 10)]
@@ -208,106 +210,64 @@ export async function loadAppData(userId) {
   }
 }
 
-export async function insertCatLocation(userId, catId, point) {
-  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum mengirim lokasi.')
-  const { latitude, longitude, accuracy, batteryPercent } = point
-  await resultOrThrow(
-    client().from('cat_locations').insert({
-      user_id: userId,
-      cat_id: catId,
-      latitude,
-      longitude,
-      accuracy,
-      battery_percent: batteryPercent,
+function normalizeCatCode(value) {
+  const input = String(value ?? '').trim()
+  if (!/^\d{1,8}$/.test(input) || /^0+$/.test(input)) {
+    throw new Error('Nomor ID kucing harus berisi 1 sampai 8 angka dan tidak boleh nol.')
+  }
+  return input.padStart(8, '0')
+}
+
+export async function resolveCatTrackerCode(value) {
+  const { data, error } = await client().rpc('resolve_cat_tracker_code', {
+    p_cat_code: normalizeCatCode(value),
+  })
+  if (error) throw new Error(error.message)
+  const result = Array.isArray(data) ? data[0] : data
+  if (!result?.cat_code || !result?.cat_name) {
+    throw new Error('Nomor ID kucing tidak ditemukan.')
+  }
+  return result
+}
+
+export async function insertCatTrackerLocation(catCode, point) {
+  const { data, error } = await client().rpc('insert_cat_tracker_location', {
+    p_cat_code: normalizeCatCode(catCode),
+    p_latitude: point.latitude,
+    p_longitude: point.longitude,
+    p_altitude: point.altitude ?? null,
+    p_speed: point.speed ?? null,
+    p_battery_percent: point.batteryPercent ?? null,
+    p_accuracy: point.accuracy ?? 0,
+    p_heading: point.heading ?? null,
+  })
+  if (error) throw new Error(error.message)
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row?.id) throw new Error('Paket lokasi kucing tidak diterima Supabase.')
+  return row
+}
+
+export async function loadLatestCatTrackerLocation(userId, catCode) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca lokasi.')
+  const rows = await resultOrThrow(
+    client().rpc('get_owned_cat_tracker_history', {
+      p_cat_code: normalizeCatCode(catCode),
+      p_limit: 1,
     }),
   )
+  return rows?.[0] ?? null
 }
 
-export async function loadLatestCatLocation(userId, catId) {
-  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca lokasi.')
-  return resultOrThrow(
-    client()
-      .from('cat_locations')
-      .select('id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,created_at')
-      .eq('user_id', userId)
-      .eq('cat_id', catId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  )
-}
-
-export async function loadTodayCatLocations(userId, catId, start, end) {
+export async function loadTodayCatTrackerLocations(userId, catCode, start, end) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca riwayat.')
   return resultOrThrow(
-    client()
-      .from('cat_locations')
-      .select('id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,created_at')
-      .eq('user_id', userId)
-      .eq('cat_id', catId)
-      .gte('created_at', start)
-      .lt('created_at', end)
-      .order('created_at', { ascending: false }),
+    client().rpc('get_owned_cat_tracker_history', {
+      p_cat_code: normalizeCatCode(catCode),
+      p_limit: 1000,
+      p_start: start,
+      p_end: end,
+    }),
   )
-}
-
-export function subscribeToCatLocations(userId, onInsert, onStatus) {
-  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum berlangganan lokasi.')
-  const channel = client()
-    .channel(`cat-locations-${userId}-${crypto.randomUUID()}`)
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'cat_locations',
-        filter: `user_id=eq.${userId}`,
-      },
-      (payload) => onInsert(payload.new),
-    )
-    .subscribe(onStatus)
-  return channel
-}
-
-export async function removeCatLocationsSubscription(channel) {
-  const status = await client().removeChannel(channel)
-  if (status !== 'ok') throw new Error(`Berhenti berlangganan lokasi gagal (${status}).`)
-}
-
-export async function createTrackerCredentials(trackerCode) {
-  if (!trackerCode) throw new Error('Kode pelacak wajib diisi.')
-  const { data, error } = await client().rpc('rotate_tracker_token', {
-    p_tracker_code: trackerCode,
-  })
-  if (error) throw new Error(error.message)
-  if (!data) throw new Error('Token pelacak tidak dapat dibuat.')
-  return data
-}
-
-export async function insertTrackerLocation(trackerCode, token, point) {
-  if (!trackerCode || !token) throw new Error('Kode atau token pelacak tidak valid.')
-  const { latitude, longitude, accuracy } = point
-  const { data, error } = await client().rpc('insert_tracker_location', {
-    p_tracker_code: trackerCode,
-    p_token: token,
-    p_latitude: latitude,
-    p_longitude: longitude,
-    p_altitude: point.altitude ?? 0,
-    p_accuracy: accuracy ?? 0,
-  })
-  if (error) throw new Error(error.message)
-  return data
-}
-
-export async function loadTrackerHistory(trackerCode, token, limit = 100) {
-  if (!trackerCode || !token) throw new Error('Kode atau token pelacak tidak valid.')
-  const { data, error } = await client().rpc('get_tracker_history', {
-    p_tracker_code: trackerCode,
-    p_token: token,
-    p_limit: limit,
-  })
-  if (error) throw new Error(error.message)
-  return data ?? []
 }
 
 export async function subscribeToTrackerLocations(trackerCode, onInsert, onStatus) {
@@ -461,29 +421,44 @@ async function saveCollection(userId, collection, table, values) {
   const rows = ownValues.map((payload, index) => {
     const id = getId(collection, payload, index)
     if (payload !== null && typeof payload === 'object') objectOwners.set(payload, userId)
-    return { id, user_id: userId, payload }
+    const row = { id, user_id: userId, payload }
+    if (collection === 'cats' && payload?.catCode) row.cat_code = payload.catCode
+    return row
   })
   const signature = JSON.stringify(rows.map(({ payload }) => payload))
-  if (signatures.get(collection) === signature) return
+  if (signatures.get(collection) === signature) {
+    return Object.fromEntries(ownValues.filter((cat) => cat?.trackingId && cat?.catCode).map((cat) => [cat.trackingId, cat.catCode]))
+  }
 
+  let savedCatCodes = {}
   if (rows.length) {
-    await resultOrThrow(db.from(table).upsert(rows, { onConflict: 'id' }))
+    const savedRows = await resultOrThrow(
+      db
+        .from(table)
+        .upsert(rows, { onConflict: 'id' })
+        .select(collection === 'cats' ? 'id,cat_code' : 'id'),
+    )
+    if (collection === 'cats') {
+      savedCatCodes = Object.fromEntries(savedRows.map((row) => [row.id, row.cat_code]))
+    }
   }
   let remove = db.from(table).delete().eq('user_id', userId)
   if (rows.length) remove = remove.not('id', 'in', `(${rows.map(({ id }) => `"${id}"`).join(',')})`)
   await resultOrThrow(remove)
   signatures.set(collection, signature)
+  return savedCatCodes
 }
 
 export async function persistAppData(userId, state) {
   const db = client()
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum menyimpan.')
-  await Promise.all(
+  const savedCollections = await Promise.all(
     Object.entries(tableFor)
       .filter(([key]) => key !== 'interactions' && key !== 'stories')
-      .map(([key, table]) =>
-        saveCollection(userId, key, table, Array.isArray(state[key]) ? state[key] : []),
-      ),
+      .map(async ([key, table]) => [
+        key,
+        await saveCollection(userId, key, table, Array.isArray(state[key]) ? state[key] : []),
+      ]),
   )
   const { budget, waterMap, fullName, phone, profilePhoto } = state.preferences
   const preferencePayload = { ...state.preferences, budget, waterMap, fullName, phone, profilePhoto }
@@ -507,4 +482,6 @@ export async function persistAppData(userId, state) {
     )
     signatures.set('preferences', preferenceSignature)
   }
+  const catCodes = savedCollections.find(([key]) => key === 'cats')?.[1] ?? {}
+  return { catCodes }
 }

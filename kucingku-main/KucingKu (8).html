@@ -756,7 +756,7 @@ $('#ph').addEventListener('click',e=>{
 /* ---- Beranda: foto kucing datar ---- */
 const _home=home;
 home=function(){
-  const c=cat(),photo=c.photo?`<img src="${c.photo}" alt="Foto ${c.n}" style="width:76px;height:76px;object-fit:cover;border-radius:18px">`:`<div style="width:76px;height:76px;border-radius:18px;display:grid;place-items:center;background:rgba(255,255,255,.18)">${pawI(34)}</div>`,tile=`<div style="width:76px;flex:none;text-align:center"><div onclick="pickPhoto(S.cur)" style="cursor:pointer">${photo}</div>${c.id?`<div style="font-size:10px;margin-top:5px;opacity:.75">ID ${fid(c.id)}</div>`:''}</div>`;
+  const c=cat(),photo=c.photo?`<img src="${c.photo}" alt="Foto ${c.n}" style="width:76px;height:76px;object-fit:cover;border-radius:18px">`:`<div style="width:76px;height:76px;border-radius:18px;display:grid;place-items:center;background:rgba(255,255,255,.18)">${pawI(34)}</div>`,tile=`<div style="width:76px;flex:none;text-align:center"><div onclick="pickPhoto(S.cur)" style="cursor:pointer">${photo}</div>${c.catCode||c.id?`<div style="font-size:10px;margin-top:5px;opacity:.75">ID ${fid(c.catCode||c.id)}</div>`:''}</div>`;
   return _home().replace(/<div class="cat3d"[\s\S]*?<\/svg><\/div>/,()=>tile);
 };
 
@@ -766,7 +766,7 @@ care=function(){return `<h1>Rawat</h1><div class="m" style="margin-bottom:14px">
 /* ---- Kartu identitas: foto + nomor ID ---- */
 kucing=function(){
   if(!S.cats.length)return empty('Belum ada kucing. Tekan Tambah.');
-  const c=cat(),i=S.cur,id=fid(c.id),
+  const c=cat(),i=S.cur,id=fid(c.catCode||c.id),
   rows=[['Nomor ID',id],['Jenis kelamin',c.g],['Ras',c.r],['Umur',c.a],['Tanggal lahir',c.bd],['Berat',c.w+' kg'],['Warna bulu',c.col],['Sterilisasi',c.ste?'Sudah':'Belum'],['Alergi',c.al],['Microchip',c.chip]];
   let h=7;for(const ch of id+c.n)h=(h*31+ch.charCodeAt(0))>>>0;
   let q='';for(let y=0;y<9;y++)for(let x=0;x<9;x++){h=(h*1664525+1013904223)>>>0;const fnd=(x<3&&y<3)||(x>5&&y<3)||(x<3&&y>5);if(fnd||((h>>>27)&1))q+=`<rect x="${x}" y="${y}" width="1.02" height="1.02"/>`}
@@ -790,12 +790,12 @@ addCat=function(i){
   const c=S.cats[i]||{};CP={photo:c.photo||null};
   open_(`<h2 style="margin-bottom:14px">${c.n?'Edit':'Tambah'} kucing</h2>
   <div class="up"><div class="upv" id="upv">${pvh(CP.photo)}</div><div style="flex:1;min-width:0"><label class="btn o s" style="margin:0;cursor:pointer">${I('cam',14)} Pilih / ganti foto<input type="file" accept="image/*" style="display:none" onchange="formPhoto(this)"></label><button class="btn s d" id="rmp" style="margin-top:8px;${CP.photo?'':'display:none'}" onclick="dropPhoto()">Hapus foto</button><div class="m" style="font-size:12px;margin-top:8px">Dari kamera atau galeri</div></div></div>
-  <div class="idbox"><span>Nomor ID kucing</span><b>${fid(c.id||S.idn+1)}</b></div>
+  <div class="idbox"><span>Nomor ID kucing</span><b>${fid(c.catCode||c.id||S.idn+1)}</b></div>
   ${F('n','Nama')}${F('r','Ras')}${SEL('g','Jenis kelamin',['Betina','Jantan'])}${F('bd','Tanggal lahir','date')}${F('w','Berat (kg)','number','step="0.1"')}${F('col','Warna bulu')}${SEL('ste','Sterilisasi',['Sudah','Belum'])}${F('al','Alergi')}${F('chip','No. microchip')}<button class="btn w" onclick="saveCat(${i===undefined?-1:i})">Simpan</button>`);
   if(c.n){['n','r','g','bd','w','col','al','chip'].forEach(k=>{const e=$('#'+k);if(e)e.value=(c[k]&&c[k]!='-')?c[k]:''});$('#ste').value=c.ste?'Sudah':'Belum'}
 };
 saveCat=function(i){
-  const d=v('bd'),o={n:v('n')||'Kucing baru',r:v('r')||'Domestik',g:v('g'),bd:d||'-',w:+v('w')||3,col:v('col')||'-',ste:v('ste')=='Sudah'?1:0,al:v('al')||'-',chip:v('chip')||'-',a:d?Math.max(0,Math.floor((Date.now()-new Date(d))/31557600000))+' th':'-',photo:CP.photo,trackingId:S.cats[i]?.trackingId||crypto.randomUUID()};
+  const d=v('bd'),o={n:v('n')||'Kucing baru',r:v('r')||'Domestik',g:v('g'),bd:d||'-',w:+v('w')||3,col:v('col')||'-',ste:v('ste')=='Sudah'?1:0,al:v('al')||'-',chip:v('chip')||'-',a:d?Math.max(0,Math.floor((Date.now()-new Date(d))/31557600000))+' th':'-',photo:CP.photo,catCode:S.cats[i]?.catCode,trackingId:S.cats[i]?.trackingId||crypto.randomUUID()};
   if(i>=0)Object.assign(S.cats[i],o);else{o.id=++S.idn;S.cats.push(o);S.cur=S.cats.length-1}
   cl_();R();toast('Profil tersimpan'+(i<0?' · ID '+fid(o.id):''));
 };
@@ -1143,19 +1143,29 @@ track=function(){return `<h1 style="margin-bottom:14px">Lacak</h1>`+cpick()+segs
 window.openTrackMaps=()=>window.openTrackedCatMaps();
 window.setSafeZoneCenter=()=>{const p=S.gpsPosition;if(!p)return toast('Tunggu sampai lokasi GPS tersedia');S.zone.center={latitude:p.latitude,longitude:p.longitude};S.gpsDistance=0;R();toast('Pusat zona aman diperbarui')};
 gps=function(){
-  const z=S.zone,catId=cat().trackingId,own=S.collarTrackingCatId===catId,point=S.trackedPosition,center=z.center;
+  const z=S.zone,catCode=cat().catCode||'',point=S.trackedPosition,center=z.center;
   const distance=point&&center?window.__kkDistanceMeters(center,{latitude:point.latitude,longitude:point.longitude}):null;
   const outside=distance!==null&&z.on&&distance>z.r;
-  const fresh=point&&Date.now()-Date.parse(point.created_at)<120000;
+  const fresh=point&&Date.now()-Date.parse(point.created_at)<30000;
+  const online=Boolean(fresh);
+  const speed=point?.speed==null?null:Number(point.speed)*3.6;
+  const activity=speed===null?'Belum tersedia':speed<1.8?'Diam':speed<7.2?'Berjalan':'Berlari';
+  const alerts=S.trackerAlerts||[],latestAlert=alerts[0];
   const coords=point?`${Number(point.latitude).toFixed(6)}, ${Number(point.longitude).toFixed(6)}`:'Belum tersedia';
   const updated=point?new Date(point.created_at).toLocaleString('id-ID'):'Belum ada sinyal';
-  return `<div class="card">${mapv()}<div class="r sb" style="margin-top:12px"><div><h3>${cat().n} · Pelacakan kalung</h3><div class="m">Lokasi dikirim dari perangkat Mode Kalung</div></div><span class="tag ${outside?'l':fresh?'f':''}">${outside?'Keluar zona aman (Waspada)':fresh?'Kalung aktif':'Menunggu sinyal kalung'}</span></div>
-  <div class="card" style="margin:12px 0;padding:12px;background:var(--c)"><div class="r sb"><div><b>Mode Kalung (Simulasi GPS)</b><div class="m" style="margin-top:4px">Aktifkan di HP yang digunakan sebagai pelacak.</div></div><b class="tg ${own?'on':''}" role="switch" aria-label="Aktifkan Mode Kalung" aria-checked="${own?'true':'false'}" onclick="toggleCollarMode()"></b></div><button class="btn s ${own?'d':'o'}" style="margin-top:10px" onclick="toggleCollarMode()">${own?'Nonaktifkan':'Aktifkan'} Mode Kalung (HP ini sebagai Pelacak)</button><button class="btn s o" style="margin-top:10px" onclick="createTrackerLink()">Bagikan Pelacak ke HP Lain</button>${S.trackerLink?`<div class="card" style="margin-top:10px"><h3>Tautan pelacak</h3><div class="m" style="word-break:break-all">${clinicEscape(S.trackerLink)}</div>${/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(S.trackerLink)?'<div class="empty" style="margin-top:8px">Tautan ini hanya bisa dibuka di perangkat ini. Untuk HP lain, aplikasi harus dipasang pada alamat HTTPS.</div>':''}<div class="ws" style="margin-top:10px"><button class="btn s" onclick="copyTrackerLink()">Salin Tautan</button><button class="btn s d" onclick="rotateTrackerLink()">Atur Ulang</button></div></div>`:''}${S.trackerStatus?`<div class="empty" style="margin-top:10px">${clinicEscape(S.trackerStatus)}</div>`:''}${own?`<div class="tag f" style="margin-top:10px">HP ini sedang mengirim sinyal lokasi untuk ${cat().n}</div>`:''}${S.collarError?`<div class="empty" style="margin-top:10px">${clinicEscape(S.collarError)}</div>`:''}</div>
+  const statusText=online?`Kalung Online & Melacak Aktif · update ${new Date(point.created_at).toLocaleTimeString('id-ID')}`:`Kalung Offline · Menunggu sinyal dari ID ${catCode||'belum tersedia'}`;
+  return `${latestAlert?`<div class="card" role="alert" style="background:#fff1f2;border:1px solid #ef4444;color:#b91c1c;margin-bottom:12px"><div class="r sb"><b>${clinicEscape(latestAlert.message)}</b><button class="btn s d" onclick="dismissTrackerAlert('${latestAlert.id}')">Tutup</button></div><div class="m" style="margin-top:6px">${new Date(latestAlert.created_at).toLocaleString('id-ID')}</div></div>`:''}<div class="card">${mapv()}<div class="r sb" style="margin-top:12px"><div><h3>${cat().n} · Pelacakan kalung</h3><div class="m">Status langsung dari paket GPS terakhir</div></div><span class="tag" style="background:${online?'#dcfce7':'#f1f5f9'};color:${online?'#15803d':'#64748b'}">${online?'ONLINE':'OFFLINE'}</span></div>
+  <div class="card" style="margin:12px 0;padding:14px;background:var(--c)"><div class="r sb"><div><div class="m">Nomor ID Pelacak</div><b style="font:700 22px ui-monospace,Menlo,monospace">${catCode||'Menyiapkan ID…'}</b></div><button class="btn s o" ${catCode?'':'disabled'} onclick="copyCatTrackerCode('${catCode}')">Salin</button></div><div class="m" style="margin-top:8px">${statusText}</div><button class="btn s" style="width:100%;margin-top:12px" onclick="openStandaloneTrackerMode('${catCode}')">Mode Kalung (Gunakan HP Ini Sebagai Chip GPS)</button>${S.trackerStatus?`<div class="m" style="margin-top:8px">${clinicEscape(S.trackerStatus)}</div>`:''}</div>
   <div id="gps-error" class="empty" ${S.gpsError?'':'hidden'}>${clinicEscape(S.gpsError||'')}</div>
   ${outside?`<div class="card" style="border:1px solid rgba(255,92,122,.45);margin:12px 0"><h3 style="color:var(--rd)">Keluar zona aman (Waspada)</h3><div class="m" style="margin:6px 0 10px">Kucing berada sekitar ${Math.round(distance)} m dari pusat zona (radius ${z.r} m).</div><div class="ws"><button class="btn s" onclick="openTrackedCatMaps()">Navigasi ke Kucing</button><button class="btn s d" onclick="reportLostFromTracker()">Laporkan Hilang</button></div></div>`:''}
   <div class="li"><div class="ic">${I('pin',20)}</div><div><h3>Koordinat terakhir</h3><div class="m">${coords}</div></div></div>
   <div class="li"><div class="ic y">${I('out',20)}</div><div><h3>Jarak dari pusat zona aman</h3><div class="m">${distance===null?'Pusat zona atau sinyal kalung belum tersedia':`${Math.round(distance)} m dari ${z.r} m`}</div></div></div>
-  <div class="li"><div class="ic">${I('bolt',20)}</div><div><h3>Baterai kalung</h3><div class="m">${point?`${Number(point.battery_percent??100)}%`:'Belum tersedia'}</div></div></div>
+  <div class="g g2" style="margin-top:10px">
+    <div class="li"><div class="ic">${I('out',20)}</div><div><h3>Ketinggian</h3><div class="m">${point?.altitude==null?'Belum tersedia':`${Number(point.altitude).toFixed(1)} m`}</div></div></div>
+    <div class="li"><div class="ic">${I('bolt',20)}</div><div><h3>Kecepatan · Aktivitas</h3><div class="m">${speed===null?'Belum tersedia':`${speed.toFixed(1)} km/jam · ${activity}`}</div></div></div>
+    <div class="li"><div class="ic">${I('bolt',20)}</div><div><h3>Baterai pelacak</h3><div class="m">${point?.battery_percent==null?'Belum tersedia':`${Number(point.battery_percent)}%`}</div></div></div>
+    <div class="li"><div class="ic">${I('pin',20)}</div><div><h3>Akurasi GPS</h3><div class="m">${point?.accuracy==null?'Belum tersedia':`${Math.round(Number(point.accuracy))} m`}</div></div></div>
+  </div>
   <div class="m" style="margin-top:8px">Terakhir diperbarui: ${updated}</div><div class="ws" style="margin-top:12px">${point?'<button class="btn s" onclick="openTrackedCatMaps()">Navigasi ke Kucing</button>':''}<button class="btn s o" onclick="requestTrackLocation()">Coba lokasi perangkat lagi</button></div>
   <div class="m" style="margin-top:10px">Izin lokasi harus aktif. Mode Kalung perlu tetap berjalan di HP pelacak agar dapat mengirim pembaruan GPS.</div></div>`
 };
@@ -1163,7 +1173,7 @@ window.riwayat=function(){
   const center=S.zone.center,rows=S.trackedHistory||[];
   return `<div class="card">${mapv()}<div class="r sb" style="margin-top:12px"><h2>Riwayat hari ini · ${cat().n}</h2><span class="tag">${rows.length} titik</span></div><div class="m">Jumlah titik lokasi aktual yang tercatat hari ini: ${rows.length}</div>${rows.length?rows.map(p=>{const distance=center?Math.round(window.__kkDistanceMeters(center,{latitude:p.latitude,longitude:p.longitude})):null,inside=distance!==null&&distance<=S.zone.r,status=distance===null?'Zona belum diatur':inside?'Di dalam zona':'Di luar zona';return `<div class="li"><div class="ic">${I('pin',20)}</div><div style="flex:1;min-width:0"><h3>${new Date(p.created_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</h3><div class="m">${Number(p.latitude).toFixed(6)}, ${Number(p.longitude).toFixed(6)}</div><div class="m">${distance===null?status:`${distance} m dari pusat zona`} · ${status}</div></div><span class="tag ${distance===null?'':inside?'f':'l'}">${distance===null?'Belum diatur':inside?'Dalam':'Luar'}</span></div>`}).join(''):'<div class="empty">Belum ada titik GPS kalung yang tercatat hari ini.</div>'}</div>`
 };
-window.zona=function(){const z=S.zone,c=z.center;return `<div class="card"><div class="r sb"><h2>Zona aman</h2><b id="zl">${z.r} m</b></div><div class="m" style="margin:2px 0 12px">Pusat zona menggunakan lokasi GPS ponsel. Radius dan peringatan tersimpan di akun Supabase.</div>${mapv()}<div class="m" style="margin-top:10px">${c?`Pusat: ${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`:'Pusat akan ditetapkan pada lokasi GPS pertama.'}</div><div class="r" style="margin-top:10px"><button class="btn s o" onclick="setSafeZoneCenter()">Jadikan lokasi saat ini sebagai pusat</button></div><input type="range" min="50" max="500" step="50" value="${z.r}" style="margin:14px 0 4px" oninput="S.zone.r=+this.value;$('#zl').textContent=this.value+' m'" onchange="R()"><div class="r sb m"><span>50 m</span><span>500 m</span></div></div>
+window.zona=function(){const z=S.zone,c=z.center;return `<div class="card"><div class="r sb"><h2>Zona aman</h2><b id="zl">${z.r} m</b></div><div class="m" style="margin:2px 0 12px">Klik peta untuk memilih pusat, atau gunakan lokasi GPS perangkat. Radius dan peringatan tersimpan di akun Supabase.</div>${mapv()}<div class="m" style="margin-top:10px">${c?`Pusat: ${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`:'Pusat belum ditetapkan.'}</div><div class="r" style="margin-top:10px"><button class="btn s o" onclick="setSafeZoneCenter()">Jadikan lokasi saat ini sebagai pusat</button></div><input type="range" min="10" max="500" step="10" value="${z.r}" style="margin:14px 0 4px" oninput="S.zone.r=+this.value;$('#zl').textContent=this.value+' m'" onchange="R()"><div class="r sb m"><span>10 m</span><span>500 m</span></div></div>
   ${li('bell','Peringatan keluar zona','Pemberitahuan saat GPS melewati radius',`<b class="tg ${z.on?'on':''}" role="switch" aria-checked="${z.on?'true':'false'}" onclick="S.zone.on=S.zone.on?0:1;R()"></b>`)}`};
 
 /* ---------- GIZI & BIAYA: tambahan ringkas ---------- */
