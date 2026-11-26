@@ -460,19 +460,6 @@ body.native-app #ph {
   padding: 12px;
 }
 
-.clinic-locate-button {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.clinic-locate-button svg {
-  width: 16px;
-  height: 16px;
-}
-
 .clinic-radius-note {
   margin: 8px 2px 10px;
   font-size: 11px;
@@ -621,7 +608,6 @@ body.native-app #ph {
     flex-basis: 100%;
   }
 
-  .clinic-locate-button,
   .clinic-search > .btn {
     flex: 1;
   }
