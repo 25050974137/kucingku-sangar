@@ -1,114 +1,92 @@
-const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash']
-const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models'
-class GeminiCredentialError extends Error {}
+const GEMINI_MODEL = 'gemini-2.5-flash'
 
-const systemInstruction = [
-  'Kamu adalah Asisten AI aplikasi KucingKu.',
-  'Jawab HANYA tentang perawatan kucing, kesehatan dasar kucing, nutrisi kucing, atau penggunaan aplikasi KucingKu.',
-  'Tolak dengan sopan dan singkat semua pertanyaan di luar topik tersebut.',
-  'Gunakan bahasa Indonesia dan jawaban ringkas (maksimal 120 kata), jelas, serta aman.',
-  'Jangan memberi diagnosis atau menggantikan dokter hewan. Untuk gejala berat atau darurat, anjurkan segera menghubungi dokter hewan.',
-  'Jangan gunakan simbol markdown # atau * dalam jawaban.',
-].join(' ')
+const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
-function apiKeys() {
-  const keys = (import.meta.env.VITE_GEMINI_API_KEY ?? '')
-    .split(',')
-    .map((key) => key.trim())
-    .filter(Boolean)
-  if (!keys.length) {
-    throw new Error('Gemini belum dikonfigurasi. Isi VITE_GEMINI_API_KEY.')
+Tetap jawab hanya pertanyaan tentang kucing/hewan peliharaan, kesehatan umum, nutrisi, perilaku, perawatan, atau penggunaan aplikasi KucingKu. Jika topiknya di luar cakupan ini, tolak dengan sopan dan arahkan kembali ke topik yang sesuai.
+
+Gunakan konteks kucing aktif yang diberikan untuk membuat saran relevan dan personal. Jangan mengarang informasi yang tidak tersedia. Anda bukan dokter hewan berlisensi: jangan menyatakan diagnosis pasti atau meresepkan obat/dosis. Untuk gejala berat, memburuk, atau darurat, sarankan pengguna segera menghubungi dokter hewan. Jawab dalam bahasa Indonesia yang ramah, konkret, dan ringkas.`
+
+function getContextText(context) {
+  if (!context || typeof context !== 'object') return 'Tidak ada konteks profil kucing.'
+  try {
+    return JSON.stringify(context)
+  } catch {
+    return 'Konteks profil kucing tidak dapat dibaca.'
   }
-  return keys
 }
 
-function contextText({ cat, ownerName, data }) {
-  if (!cat) return `Pemilik: ${ownerName || 'pengguna KucingKu'}. Belum ada kucing aktif yang terdaftar.`
-  const details = [
-    `Pemilik: ${ownerName || 'pengguna KucingKu'}.`,
-    `Kucing aktif: ${cat.n || '-'}, ras ${cat.r || '-'}, jenis kelamin ${cat.g || '-'}, umur ${cat.a || '-'}, berat ${cat.w ?? '-'} kg.`,
-    `Sterilisasi: ${cat.ste ? 'sudah' : 'belum diketahui'}. Alergi: ${cat.al || 'belum dicatat'}.`,
-    `Target gizi: ${JSON.stringify(cat.gz ?? {})}.`,
-  ]
-  if (data) {
-    const recent = (rows) => (Array.isArray(rows) ? rows.slice(-8) : [])
-    details.push(
-      `Data aplikasi terbaru: jadwal ${JSON.stringify(recent(data.schedules))}; makan/minum ${JSON.stringify(recent(data.nutrition))}; kesehatan ${JSON.stringify(recent(data.health))}; catatan berat ${JSON.stringify(recent(data.weights))}; biaya ${JSON.stringify(recent(data.expenses))}.`,
+function getApiError(status, message) {
+  if (status === 401 || status === 403) {
+    return new Error('Kunci Gemini tidak valid atau belum diizinkan. Periksa VITE_GEMINI_API_KEY lalu muat ulang aplikasi.')
+  }
+  if (status === 429) {
+    return new Error('Asisten KucingKu sedang menerima terlalu banyak permintaan. Coba lagi sebentar.')
+  }
+  return new Error(`Asisten KucingKu gagal menjawab (HTTP ${status})${message ? `: ${message}` : '.'}`)
+}
+
+export async function generateGeminiText(prompt, history = [], catContext = {}) {
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY
+  if (!apiKey) {
+    throw new Error('Kunci Gemini belum tersedia. Tambahkan VITE_GEMINI_API_KEY ke konfigurasi aplikasi dan muat ulang.')
+  }
+
+  const priorMessages = Array.isArray(history) ? history.slice(-12) : []
+  const contents = priorMessages
+    .filter((message) => message && (message.role === 'user' || message.role === 'model') && typeof message.text === 'string')
+    .map((message) => ({
+      role: message.role,
+      parts: [{ text: message.text }],
+    }))
+  contents.push({ role: 'user', parts: [{ text: String(prompt ?? '') }] })
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 20000)
+  let response
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: `${SYSTEM_INSTRUCTION}\n\nKonteks kucing aktif (data aplikasi):\n${getContextText(catContext)}` }],
+          },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
+        }),
+        signal: controller.signal,
+      },
     )
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('Koneksi ke Asisten KucingKu terlalu lama. Periksa jaringan lalu coba lagi.')
+    }
+    throw new Error('Tidak dapat terhubung ke Asisten KucingKu. Periksa koneksi internet lalu coba lagi.')
+  } finally {
+    clearTimeout(timeout)
   }
-  return details.join(' ')
-}
 
-function responseText(json) {
-  return (json.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => part.text ?? '')
+  let payload
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error('Asisten KucingKu menerima respons yang tidak dapat dibaca. Coba lagi nanti.')
+  }
+
+  if (!response.ok) {
+    throw getApiError(response.status, payload?.error?.message)
+  }
+
+  const text = payload?.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text)
+    .filter((part) => typeof part === 'string')
     .join('')
     .trim()
-    .replace(/[#*]/g, '')
-}
 
-async function request(model, key, contents, attempt) {
-  const response = await fetch(`${endpoint}/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      generationConfig: { maxOutputTokens: 450, temperature: 0.6 },
-    }),
-  })
-
-  if (response.status === 429 || response.status === 503) {
-    if (attempt < 2) {
-      await new Promise((resolve) => window.setTimeout(resolve, 600 * (attempt + 1)))
-      return request(model, key, contents, attempt + 1)
-    }
-    return { retryModel: true }
+  if (!text) {
+    throw new Error('Asisten KucingKu belum dapat menyusun jawaban. Coba ubah pertanyaan atau ulangi sebentar lagi.')
   }
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    const message = body?.error?.message || `Gemini API gagal (HTTP ${response.status}).`
-    if (/the bound service account is deleted or disabled/i.test(message)) {
-      throw new GeminiCredentialError(
-        'API key Gemini terikat ke akun layanan Google yang sudah dinonaktifkan. Buat API key baru di Google AI Studio, ganti VITE_GEMINI_API_KEY di .env, lalu mulai ulang aplikasi.',
-      )
-    }
-    throw new Error(message)
-  }
-  const text = responseText(await response.json())
-  if (!text) throw new Error('Gemini mengembalikan jawaban kosong.')
-  return { text }
-}
-
-export async function generateGeminiText(prompt, { history = [], cat, ownerName, data } = {}) {
-  const keys = apiKeys()
-  const context = contextText({ cat, ownerName, data })
-  const contents = [
-    ...history.slice(-8).map((message) => ({
-      role: message.role === 'model' ? 'model' : 'user',
-      parts: [{ text: message.text }],
-    })),
-    { role: 'user', parts: [{ text: `Konteks pengguna KucingKu: ${context}\n\nPertanyaan: ${prompt}` }] },
-  ]
-  let lastError
-  const unusableKeys = new Set()
-
-  for (const model of models) {
-    for (let offset = 0; offset < keys.length; offset += 1) {
-      const key = keys[offset]
-      if (unusableKeys.has(key)) continue
-      try {
-        const result = await request(model, key, contents, 0)
-        if (result.retryModel) continue
-        return result.text
-      } catch (error) {
-        lastError = error
-        if (!(error instanceof Error)) throw error
-        if (error instanceof GeminiCredentialError) unusableKeys.add(key)
-      }
-    }
-  }
-
-  if (lastError) throw lastError
-  throw new Error('Gemini sedang sibuk. Coba lagi sebentar.')
+  return text
 }

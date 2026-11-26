@@ -2727,6 +2727,8 @@ function App() {
           publicTrackerButton.hidden = false
           emptyLegacyData(state)
           window.__kkAiHistory = []
+          window.__kkAiChatMessages = []
+          window.__kkAiCatKey = null
           window.__kkUser = null
           window.auth(0)
           window.R()
@@ -2867,6 +2869,8 @@ function App() {
         legacyState.pph = loaded.preferences.profilePhoto ?? null
         legacyState.cur = Math.min(legacyState.cur, Math.max(0, legacyState.cats.length - 1))
         window.__kkAiHistory = []
+        window.__kkAiChatMessages = []
+        window.__kkAiCatKey = null
         window.__kkUser = user
         activeUser = user
         isReady = true
@@ -2877,6 +2881,65 @@ function App() {
         window.toast(`Selamat datang, ${legacyState.name}`)
       }
 
+      const renderAiMessage = (box, role, text, isLoading = false) => {
+        const bubble = document.createElement('div')
+        bubble.className = `bb ${role === 'user' ? 'me' : 'ai'}${isLoading ? ' ai-chat-loading' : ''}`
+        bubble.textContent = text
+        box.appendChild(bubble)
+        return bubble
+      }
+
+      window.aiOpen = (shortcut) => {
+        const cat = state.cats[state.cur]
+        const catKey = `${activeUser?.id ?? 'guest'}:${cat?.id ?? cat?.n ?? state.cur}`
+        if (window.__kkAiCatKey !== catKey) {
+          window.__kkAiHistory = []
+          window.__kkAiChatMessages = []
+          window.__kkAiCatKey = catKey
+        }
+        const messages = (window.__kkAiChatMessages ??= [])
+        if (!messages.length && window.__kkAiHistory?.length) {
+          for (const message of window.__kkAiHistory) {
+            messages.push({ role: message.role === 'user' ? 'user' : 'model', text: message.text })
+          }
+        }
+        const catName = clinicEscape(cat?.n ?? 'kucing aktif')
+        window.open_(
+          `<div class="ai-chat-header"><div><h2>Asisten AI</h2><p class="m">Tanya seputar ${catName}, hewan peliharaan, atau aplikasi KucingKu.</p></div><button class="btn o ai-chat-close" type="button" onclick="cl_()" aria-label="Tutup Asisten AI">Tutup</button></div>
+          <div class="ai-chat-suggestions" aria-label="Saran pertanyaan">
+            <button class="chip" type="button" onclick="aiSend('Beri saran gizi dan pola makan hari ini untuk kucing aktif berdasarkan profilnya.')">Saran gizi</button>
+            <button class="chip" type="button" onclick="aiSend('Bantu tinjau catatan kesehatan kucing aktif dan sebutkan hal yang perlu diawasi.')">Cek kesehatan</button>
+            <button class="chip" type="button" onclick="aiSend('Berikan tiga cara realistis menghemat biaya perawatan kucing tanpa mengurangi kesehatannya.')">Hemat biaya</button>
+            <button class="chip" type="button" onclick="aiSend('Berikan tips perilaku positif yang sesuai untuk kucing aktif.')">Tips perilaku</button>
+          </div>
+          <div class="aim ai-chat-history" id="aim" role="log" aria-live="polite" aria-label="Riwayat percakapan"></div>
+          <form class="ai-chat-form" onsubmit="event.preventDefault();aiSend()">
+            <textarea id="aiq" rows="1" aria-label="Pertanyaan untuk Asisten KucingKu" placeholder="Tulis pertanyaan tentang kucing…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();aiSend()}"></textarea>
+            <button class="btn" id="ai-send-btn" type="submit">Kirim</button>
+          </form>`,
+        )
+        document.querySelector('#sh')?.classList.add('ai-chat-open')
+        const box = document.querySelector('#aim')
+        if (box) {
+          for (const message of messages) renderAiMessage(box, message.role, message.text)
+          if (window.__kkAiBusy) {
+            renderAiMessage(box, 'model', 'Asisten KucingKu sedang mengetik', true)
+            const sendButton = document.querySelector('#ai-send-btn')
+            if (sendButton) sendButton.disabled = true
+          }
+          box.scrollTop = box.scrollHeight
+        }
+        document.querySelector('#aiq')?.focus()
+
+        const shortcuts = {
+          gizi: 'Beri saran gizi dan pola makan hari ini untuk kucing aktif berdasarkan profilnya.',
+          sehat: 'Bantu tinjau catatan kesehatan kucing aktif dan sebutkan hal yang perlu diawasi.',
+          biaya: 'Berikan tiga cara realistis menghemat biaya perawatan kucing tanpa mengurangi kesehatannya.',
+          tips: 'Berikan tips perilaku positif yang sesuai untuk kucing aktif.',
+        }
+        if (shortcuts[shortcut]) window.aiSend(shortcuts[shortcut])
+      }
+
       window.aiSend = async (question) => {
         const input = document.querySelector('#aiq')
         const prompt = (typeof question === 'string' ? question : input?.value ?? '').trim()
@@ -2884,36 +2947,76 @@ function App() {
         if (!prompt || !box || window.__kkAiBusy) return
         if (input) input.value = ''
         window.__kkAiBusy = true
-        const userBubble = document.createElement('div')
-        userBubble.className = 'bb me'
-        userBubble.textContent = prompt
-        const reply = document.createElement('div')
-        reply.className = 'bb ai'
-        reply.textContent = 'Mengetik…'
-        box.append(userBubble, reply)
+        const messages = (window.__kkAiChatMessages ??= [])
+        messages.push({ role: 'user', text: prompt })
+        renderAiMessage(box, 'user', prompt)
+        const reply = renderAiMessage(box, 'model', 'Asisten KucingKu sedang mengetik', true)
+        const sendButton = document.querySelector('#ai-send-btn')
+        if (sendButton) sendButton.disabled = true
         box.scrollTop = box.scrollHeight
         try {
           const context = window.__kkState
-          const cat = context.cats[context.cur]
+          const cat = context.cats[context.cur] ?? null
           const history = (window.__kkAiHistory ??= [])
-          const answer = await generateGeminiText(prompt, {
-            history,
-            cat: cat ?? null,
+          const recent = (items) => (Array.isArray(items) ? items.slice(-8) : [])
+          const answer = await generateGeminiText(prompt, history, {
             ownerName: context.name,
+            cat: cat
+              ? {
+                  name: cat.n,
+                  breed: cat.r,
+                  age: cat.a,
+                  weightKg: cat.w,
+                  sterilized: cat.ste,
+                  allergies: cat.al,
+                  feedingAndCareTargets: cat.gz ?? {},
+                }
+              : null,
             data: {
-              schedules: context.tk,
-              nutrition: context.fd,
-              health: context.hv,
-              weights: context.wt,
-              expenses: context.ex,
+              schedules: recent(context.tk),
+              meals: recent(context.fd),
+              water: {
+                todayMl: context.water,
+                targetMl: cat?.gz?.water,
+                recentLogs: recent(context.waterLog),
+              },
+              health: recent(context.hv),
+              weights: recent(context.wt),
+              expenses: recent(context.ex),
             },
           })
           history.push({ role: 'user', text: prompt }, { role: 'model', text: answer })
+          if (history.length > 24) history.splice(0, history.length - 24)
+          messages.push({ role: 'model', text: answer })
+          reply.classList.remove('ai-chat-loading')
           reply.textContent = answer
+          const activeBox = document.querySelector('#aim')
+          if (activeBox && activeBox !== box) {
+            const activeReply = activeBox.querySelector('.ai-chat-loading')
+            if (activeReply) {
+              activeReply.classList.remove('ai-chat-loading')
+              activeReply.textContent = answer
+            }
+          }
         } catch (error) {
-          reply.textContent = error instanceof Error ? error.message : 'AI belum dapat menjawab saat ini.'
+          const fallback =
+            error instanceof Error
+              ? error.message
+              : 'Asisten KucingKu belum dapat menjawab. Periksa koneksi lalu coba lagi.'
+          messages.push({ role: 'model', text: fallback })
+          reply.classList.remove('ai-chat-loading')
+          reply.textContent = fallback
+          const activeBox = document.querySelector('#aim')
+          if (activeBox && activeBox !== box) {
+            const activeReply = activeBox.querySelector('.ai-chat-loading')
+            if (activeReply) {
+              activeReply.classList.remove('ai-chat-loading')
+              activeReply.textContent = fallback
+            }
+          }
         } finally {
           window.__kkAiBusy = false
+          document.querySelector('#ai-send-btn')?.removeAttribute('disabled')
           box.scrollTop = box.scrollHeight
         }
       }
@@ -2927,6 +3030,7 @@ function App() {
         try {
           const text = await generateGeminiText(
             `Bantu tulis postingan komunitas kategori ${window.NP?.cat ?? 'Diskusi'} dalam bahasa Indonesia, maksimal 40 kata, hangat, tanpa hashtag. ${cat ? `Konteks kucing: ${cat.n}, ${cat.r}.` : ''} ${textArea.value ? `Kembangkan ide ini: ${textArea.value}` : ''} Balas hanya dengan teks postingan.`,
+            [],
             { cat: cat ?? null, ownerName: stateNow.name },
           )
           textArea.value = text
