@@ -1,4 +1,4 @@
-const GEMINI_MODEL = 'gemini-2.5-flash'
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
 
 const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
@@ -25,6 +25,29 @@ function getApiError(status, message) {
   return new Error(`Asisten KucingKu gagal menjawab (HTTP ${status})${message ? `: ${message}` : '.'}`)
 }
 
+async function requestGeminiModel(model, apiKey, requestBody) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 20000)
+  try {
+    return await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      },
+    )
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('Koneksi ke Asisten KucingKu terlalu lama. Periksa jaringan lalu coba lagi.')
+    }
+    throw new Error('Tidak dapat terhubung ke Asisten KucingKu. Periksa koneksi internet lalu coba lagi.')
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 export async function generateGeminiText(prompt, history = [], catContext = {}) {
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY
   if (!apiKey) {
@@ -40,32 +63,17 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
     }))
   contents.push({ role: 'user', parts: [{ text: String(prompt ?? '') }] })
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 20000)
+  const requestBody = {
+    systemInstruction: {
+      parts: [{ text: `${SYSTEM_INSTRUCTION}\n\nKonteks kucing aktif (data aplikasi):\n${getContextText(catContext)}` }],
+    },
+    contents,
+    generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
+  }
   let response
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: `${SYSTEM_INSTRUCTION}\n\nKonteks kucing aktif (data aplikasi):\n${getContextText(catContext)}` }],
-          },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
-        }),
-        signal: controller.signal,
-      },
-    )
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('Koneksi ke Asisten KucingKu terlalu lama. Periksa jaringan lalu coba lagi.')
-    }
-    throw new Error('Tidak dapat terhubung ke Asisten KucingKu. Periksa koneksi internet lalu coba lagi.')
-  } finally {
-    clearTimeout(timeout)
+  for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
+    response = await requestGeminiModel(GEMINI_MODELS[index], apiKey, requestBody)
+    if (![404, 429].includes(response.status) || index === GEMINI_MODELS.length - 1) break
   }
 
   let payload
