@@ -230,8 +230,8 @@ export async function resolveCatTrackerCode(value) {
   return result
 }
 
-export async function insertCatTrackerLocation(catCode, point) {
-  const { data, error } = await client().rpc('insert_cat_tracker_location', {
+export async function upsertCatTrackerLiveLocation(catCode, point) {
+  const { data, error } = await client().rpc('upsert_cat_tracker_live_location', {
     p_cat_code: normalizeCatCode(catCode),
     p_latitude: point.latitude,
     p_longitude: point.longitude,
@@ -243,16 +243,17 @@ export async function insertCatTrackerLocation(catCode, point) {
   })
   if (error) throw new Error(error.message)
   const row = Array.isArray(data) ? data[0] : data
-  if (!row?.id) throw new Error('Paket lokasi kucing tidak diterima Supabase.')
+  if (!row?.id || !row?.created_at) {
+    throw new Error('Paket lokasi live tidak diterima Supabase.')
+  }
   return row
 }
 
 export async function loadLatestCatTrackerLocation(userId, catCode) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca lokasi.')
   const rows = await resultOrThrow(
-    client().rpc('get_owned_cat_tracker_history', {
+    client().rpc('get_owned_cat_tracker_latest', {
       p_cat_code: normalizeCatCode(catCode),
-      p_limit: 1,
     }),
   )
   return rows?.[0] ?? null
@@ -270,15 +271,23 @@ export async function loadTodayCatTrackerLocations(userId, catCode, start, end) 
   )
 }
 
-export async function subscribeToTrackerLocations(trackerCode, onInsert, onStatus) {
+export async function subscribeToTrackerLocations(trackerCode, onInsert, onStatus, onLive = onInsert) {
   if (!trackerCode) throw new Error('Kode pelacak wajib diisi.')
   await client().realtime.setAuth()
+  const handleInsert = (payload) => {
+    const row = payload?.new
+    if (row?.tracker_code !== trackerCode) return
+    if (row.is_live) onLive(row)
+    else onInsert(row)
+  }
+  const handleUpdate = (payload) => {
+    const row = payload?.new
+    if (row?.tracker_code === trackerCode && row.is_live) onLive(row)
+  }
   return client()
     .channel(`tracker:${trackerCode}`, { config: { private: true } })
-    .on('broadcast', { event: 'INSERT' }, (payload) => {
-      const row = payload?.new
-      if (row?.tracker_code === trackerCode) onInsert(row)
-    })
+    .on('broadcast', { event: 'INSERT' }, handleInsert)
+    .on('broadcast', { event: 'UPDATE' }, handleUpdate)
     .subscribe(onStatus)
 }
 

@@ -299,6 +299,48 @@ body.native-app #ph {
   box-shadow: none;
 }
 
+.clinic-search {
+  gap: 8px;
+  align-items: center;
+}
+
+.clinic-search input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.clinic-radius-note {
+  margin: 8px 2px 10px;
+  font-size: 11px;
+}
+
+.clinic-filters {
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.clinic-map {
+  width: 100%;
+  height: 300px;
+  margin: 10px 0 14px;
+  overflow: hidden;
+  border: 1px solid #dbe3ee;
+  border-radius: 16px;
+  background: #e2e8f0;
+}
+
+.clinic-route-panel {
+  margin-bottom: 12px;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.clinic-route-panel .m {
+  margin-top: 5px;
+}
+
 @supports (height: 100svh) {
   body.native-app #prototype-root,
   body.native-app #ph {
