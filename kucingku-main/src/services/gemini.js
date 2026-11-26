@@ -1,4 +1,5 @@
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']
+const RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504])
 
 const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
@@ -63,7 +64,7 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
     }))
   contents.push({ role: 'user', parts: [{ text: String(prompt ?? '') }] })
 
-  const requestBody = {
+  const baseRequestBody = {
     systemInstruction: {
       parts: [{ text: `${SYSTEM_INSTRUCTION}\n\nKonteks kucing aktif (data aplikasi):\n${getContextText(catContext)}` }],
     },
@@ -72,8 +73,20 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
   }
   let response
   for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
-    response = await requestGeminiModel(GEMINI_MODELS[index], apiKey, requestBody)
-    if (![404, 429].includes(response.status) || index === GEMINI_MODELS.length - 1) break
+    const model = GEMINI_MODELS[index]
+    const requestBody =
+      model === 'gemini-3.8-flash'
+        ? {
+            ...baseRequestBody,
+            generationConfig: {
+              ...baseRequestBody.generationConfig,
+              thinkingConfig: { thinkingLevel: 'low' },
+            },
+          }
+        : baseRequestBody
+    response = await requestGeminiModel(model, apiKey, requestBody)
+    if (!RETRYABLE_STATUSES.has(response.status) || index === GEMINI_MODELS.length - 1) break
+    await new Promise((resolve) => setTimeout(resolve, 800))
   }
 
   let payload
