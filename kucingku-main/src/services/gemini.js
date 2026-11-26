@@ -5,7 +5,29 @@ const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi y
 
 Tetap jawab hanya pertanyaan tentang kucing/hewan peliharaan, kesehatan umum, nutrisi, perilaku, perawatan, atau penggunaan aplikasi KucingKu. Jika topiknya di luar cakupan ini, tolak dengan sopan dan arahkan kembali ke topik yang sesuai.
 
-Gunakan konteks kucing aktif yang diberikan untuk membuat saran relevan dan personal. Jangan mengarang informasi yang tidak tersedia. Anda bukan dokter hewan berlisensi: jangan menyatakan diagnosis pasti atau meresepkan obat/dosis. Untuk gejala berat, memburuk, atau darurat, sarankan pengguna segera menghubungi dokter hewan. Jawab dalam bahasa Indonesia yang ramah, konkret, dan ringkas.`
+Gunakan konteks kucing aktif yang diberikan untuk membuat saran relevan dan personal. Jangan mengarang informasi yang tidak tersedia. Anda bukan dokter hewan berlisensi: jangan menyatakan diagnosis pasti atau meresepkan obat/dosis. Untuk gejala berat, memburuk, atau darurat, sarankan pengguna segera menghubungi dokter hewan.
+
+Selalu jawab dalam bahasa Indonesia yang rapi dan teks biasa tanpa format Markdown. Jangan gunakan tanda bintang, tanda pagar, backtick, garis bawah, format tebal atau miring, judul Markdown, tautan Markdown, tabel, maupun blok kode. Untuk daftar, gunakan penomoran biasa seperti 1. atau tanda hubung.`
+
+export function cleanAiResponse(text) {
+  return String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/(?:^|\n)[ \t]*```[\s\S]*?```[ \t]*(?=\n|$)/g, '')
+    .replace(/^[ \t]*[*+•][ \t]+/gm, '- ')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/^[ \t]*\|?[ \t:|-]+\|?[ \t]*$/gm, '')
+    .replace(/[ \t]*\|[ \t]*/g, ' — ')
+    .replace(/[`*_#]/g, '')
+    .replace(/~~/g, '')
+    .replace(/^[ \t]*-{3,}[ \t]*$/gm, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 function getContextText(context) {
   if (!context || typeof context !== 'object') return 'Tidak ada konteks profil kucing.'
@@ -109,5 +131,9 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
   if (!text) {
     throw new Error('Asisten KucingKu belum dapat menyusun jawaban. Coba ubah pertanyaan atau ulangi sebentar lagi.')
   }
-  return text
+  const cleanedText = cleanAiResponse(text)
+  if (!cleanedText) {
+    throw new Error('Asisten KucingKu belum dapat menyusun jawaban teks biasa. Coba ubah pertanyaan atau ulangi sebentar lagi.')
+  }
+  return cleanedText
 }

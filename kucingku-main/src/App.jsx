@@ -25,7 +25,7 @@ import {
   sendDirectMessage,
   updateProfile,
 } from './services/supabase'
-import { generateGeminiText } from './services/gemini'
+import { cleanAiResponse, generateGeminiText } from './services/gemini'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
@@ -2959,32 +2959,34 @@ function App() {
           const cat = context.cats[context.cur] ?? null
           const history = (window.__kkAiHistory ??= [])
           const recent = (items) => (Array.isArray(items) ? items.slice(-8) : [])
-          const answer = await generateGeminiText(prompt, history, {
-            ownerName: context.name,
-            cat: cat
-              ? {
-                  name: cat.n,
-                  breed: cat.r,
-                  age: cat.a,
-                  weightKg: cat.w,
-                  sterilized: cat.ste,
-                  allergies: cat.al,
-                  feedingAndCareTargets: cat.gz ?? {},
-                }
-              : null,
-            data: {
-              schedules: recent(context.tk),
-              meals: recent(context.fd),
-              water: {
-                todayMl: context.water,
-                targetMl: cat?.gz?.water,
-                recentLogs: recent(context.waterLog),
+          const answer = cleanAiResponse(
+            await generateGeminiText(prompt, history, {
+              ownerName: context.name,
+              cat: cat
+                ? {
+                    name: cat.n,
+                    breed: cat.r,
+                    age: cat.a,
+                    weightKg: cat.w,
+                    sterilized: cat.ste,
+                    allergies: cat.al,
+                    feedingAndCareTargets: cat.gz ?? {},
+                  }
+                : null,
+              data: {
+                schedules: recent(context.tk),
+                meals: recent(context.fd),
+                water: {
+                  todayMl: context.water,
+                  targetMl: cat?.gz?.water,
+                  recentLogs: recent(context.waterLog),
+                },
+                health: recent(context.hv),
+                weights: recent(context.wt),
+                expenses: recent(context.ex),
               },
-              health: recent(context.hv),
-              weights: recent(context.wt),
-              expenses: recent(context.ex),
-            },
-          })
+            }),
+          )
           history.push({ role: 'user', text: prompt }, { role: 'model', text: answer })
           if (history.length > 24) history.splice(0, history.length - 24)
           messages.push({ role: 'model', text: answer })
@@ -2999,10 +3001,11 @@ function App() {
             }
           }
         } catch (error) {
-          const fallback =
+          const fallback = cleanAiResponse(
             error instanceof Error
               ? error.message
-              : 'Asisten KucingKu belum dapat menjawab. Periksa koneksi lalu coba lagi.'
+              : 'Asisten KucingKu belum dapat menjawab. Periksa koneksi lalu coba lagi.',
+          )
           messages.push({ role: 'model', text: fallback })
           reply.classList.remove('ai-chat-loading')
           reply.textContent = fallback
@@ -3028,10 +3031,12 @@ function App() {
         const cat = stateNow.cats[stateNow.cur]
         textArea.placeholder = 'AI sedang menulis…'
         try {
-          const text = await generateGeminiText(
-            `Bantu tulis postingan komunitas kategori ${window.NP?.cat ?? 'Diskusi'} dalam bahasa Indonesia, maksimal 40 kata, hangat, tanpa hashtag. ${cat ? `Konteks kucing: ${cat.n}, ${cat.r}.` : ''} ${textArea.value ? `Kembangkan ide ini: ${textArea.value}` : ''} Balas hanya dengan teks postingan.`,
-            [],
-            { cat: cat ?? null, ownerName: stateNow.name },
+          const text = cleanAiResponse(
+            await generateGeminiText(
+              `Bantu tulis postingan komunitas kategori ${window.NP?.cat ?? 'Diskusi'} dalam bahasa Indonesia, maksimal 40 kata, hangat, tanpa hashtag. ${cat ? `Konteks kucing: ${cat.n}, ${cat.r}.` : ''} ${textArea.value ? `Kembangkan ide ini: ${textArea.value}` : ''} Balas hanya dengan teks postingan.`,
+              [],
+              { cat: cat ?? null, ownerName: stateNow.name },
+            ),
           )
           textArea.value = text
         } catch (error) {
