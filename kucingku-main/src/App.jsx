@@ -64,6 +64,24 @@ function distanceMeters(first, second) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
 }
 
+function clinicFallbackName(category, road, area, latitude, longitude) {
+  const categoryLabel =
+    category === 'Klinik'
+      ? 'Klinik Hewan'
+      : category === 'Darurat'
+        ? 'Klinik Hewan Darurat'
+        : category === 'Pet shop'
+          ? 'Petshop'
+          : category
+  const roadName = String(road ?? '').trim()
+  const location = roadName
+    ? /^(jalan|jl\.?)(?:\s|$)/i.test(roadName)
+      ? roadName.replace(/^jl\.?/i, 'Jalan')
+      : `Jalan ${roadName}`
+    : String(area ?? '').trim() || `Koordinat ${latitude.toFixed(3)}, ${longitude.toFixed(3)}`
+  return `${categoryLabel} · ${location}`
+}
+
 const DEFAULT_CLINIC_CENTER = { latitude: -7.2575, longitude: 112.7521 }
 const CURATED_CLINIC_FALLBACK = [
   {
@@ -169,14 +187,92 @@ let trackerRouteLine
 let trackerUserMarker
 let trackerNavigationLine
 let trackerZoneClickHandler
+let trackerCenterButton
 let clinicMap
 let clinicMapElement
 let clinicMapMarkers
+let clinicMapPlaceMarkers
 let clinicMapRoute
 let clinicMapRouteTarget
+let clinicMapSelectedPlaceId
+let clinicMapCenterButton
+let clinicMapSearchAreaButton
+let clinicMapSearchReference
+let clinicMapSearchReferenceZoom
+let clinicMapProgrammaticMoveUntil = 0
+let clinicMapUserMoved = false
+
+const mapTargetSvg =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>'
+
+function addMapOverlayButton(map, className, label, content, onClick) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = className
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.innerHTML = content
+  L.DomEvent.disableClickPropagation(button)
+  L.DomEvent.disableScrollPropagation(button)
+  L.DomEvent.on(button, 'click', (event) => {
+    L.DomEvent.preventDefault(event)
+    onClick()
+  })
+  map.getContainer().append(button)
+  return button
+}
+
+function setClinicMapSearchReference(center, zoom = clinicMap?.getZoom()) {
+  if (!center) return
+  clinicMapSearchReference = {
+    latitude: Number(center.latitude ?? center.lat),
+    longitude: Number(center.longitude ?? center.lng),
+  }
+  clinicMapSearchReferenceZoom = zoom
+}
+
+function updateClinicMapSearchAreaButton() {
+  if (!clinicMap || !clinicMapSearchAreaButton) return
+  if (Date.now() < clinicMapProgrammaticMoveUntil) {
+    clinicMapSearchAreaButton.hidden = true
+    return
+  }
+  const center = clinicMap.getCenter()
+  const hasReference = clinicMapSearchReference &&
+    Number.isFinite(clinicMapSearchReference.latitude) &&
+    Number.isFinite(clinicMapSearchReference.longitude)
+  const moved =
+    hasReference &&
+    (distanceMeters(
+      { latitude: center.lat, longitude: center.lng },
+      clinicMapSearchReference,
+    ) > 1 ||
+      Math.abs(clinicMap.getZoom() - clinicMapSearchReferenceZoom) >= 1)
+  clinicMapSearchAreaButton.hidden = !moved
+  if (moved) clinicMapUserMoved = true
+}
+
+function noteClinicMapProgrammaticMove(map, center, zoom) {
+  clinicMapProgrammaticMoveUntil = Date.now() + 1400
+  if (center) setClinicMapSearchReference(center, zoom)
+  if (clinicMapSearchAreaButton) clinicMapSearchAreaButton.hidden = true
+  map.once('moveend', () => {
+    if (clinicMap !== map) return
+    const currentCenter = map.getCenter()
+    setClinicMapSearchReference(currentCenter, map.getZoom())
+    clinicMapProgrammaticMoveUntil = 0
+    if (clinicMapSearchAreaButton) clinicMapSearchAreaButton.hidden = true
+  })
+  window.setTimeout(() => {
+    if (clinicMap !== map || Date.now() < clinicMapProgrammaticMoveUntil) return
+    clinicMapProgrammaticMoveUntil = 0
+    updateClinicMapSearchAreaButton()
+  }, 1450)
+}
 
 function removeTrackerMap() {
   trackerMap?.remove()
+  trackerCenterButton?.remove()
   trackerMap = undefined
   trackerMapElement = undefined
   trackerMapMiniMode = false
@@ -187,6 +283,7 @@ function removeTrackerMap() {
   trackerUserMarker = undefined
   trackerNavigationLine = undefined
   trackerZoneClickHandler = undefined
+  trackerCenterButton = undefined
 }
 
 function createTrackerIcon(photo) {
@@ -234,7 +331,7 @@ function syncTrackerNavigationLayers(position, route = [], isFallback = false, i
     if (isNewMarker && trackerMarker) {
       trackerMap.fitBounds(
         [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
-        { padding: [36, 36], maxZoom: 16 },
+        { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
       )
     }
   } else if (trackerUserMarker) {
@@ -321,7 +418,7 @@ function syncTrackerMap(
           { latitude: coordinates[0], longitude: coordinates[1] },
         ) > 100
       ) {
-        trackerMap.panTo(coordinates, { animate: false })
+        trackerMap.flyTo(coordinates, trackerMap.getZoom(), { duration: 0.8 })
       }
     }
     if (zoneCoordinates) {
@@ -366,7 +463,7 @@ function syncTrackerMap(
   trackerMapElement = element
   trackerMapMiniMode = centerOnPoint
   trackerMap = L.map(element, {
-    zoomControl: !centerOnPoint,
+    zoomControl: false,
     attributionControl: true,
     fadeAnimation: false,
     zoomAnimation: false,
@@ -408,6 +505,24 @@ function syncTrackerMap(
     navigationRouteFallback,
     navigationActive,
   )
+  trackerCenterButton = addMapOverlayButton(
+    trackerMap,
+    'map-center-button',
+    'Pusatkan Lokasi',
+    mapTargetSvg,
+    () => {
+      const currentState = window.__kkState
+      if (!centerOnPoint && currentState?.trackerNavigationActive && trackerMarker && trackerUserMarker) {
+        trackerMap.fitBounds(
+          [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
+          { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
+        )
+        return
+      }
+      const target = trackerMarker?.getLatLng() ?? coordinates
+      trackerMap.flyTo(target, Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
+    },
+  )
   if (allowZoneCenterSelection) {
     trackerZoneClickHandler = (event) =>
       window.setSafeZoneCenterFromMap?.(event.latlng.lat, event.latlng.lng)
@@ -423,11 +538,20 @@ function syncTrackerMap(
 
 function removeClinicMap() {
   clinicMap?.remove()
+  clinicMapCenterButton?.remove()
+  clinicMapSearchAreaButton?.remove()
   clinicMap = undefined
   clinicMapElement = undefined
   clinicMapMarkers = undefined
+  clinicMapPlaceMarkers = undefined
   clinicMapRoute = undefined
   clinicMapRouteTarget = undefined
+  clinicMapCenterButton = undefined
+  clinicMapSearchAreaButton = undefined
+  clinicMapSearchReference = undefined
+  clinicMapSearchReferenceZoom = undefined
+  clinicMapProgrammaticMoveUntil = 0
+  clinicMapUserMoved = false
 }
 
 function syncClinicMap(element, center, places, route, centerSource = 'gps') {
@@ -444,17 +568,68 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   if (!clinicMap) {
     clinicMapElement = element
     clinicMap = L.map(element, {
-      zoomControl: true,
+      zoomControl: false,
       attributionControl: true,
       fadeAnimation: false,
       zoomAnimation: false,
+      dragging: true,
+      touchZoom: true,
+      scrollWheelZoom: true,
+      doubleClickZoom: true,
+      boxZoom: true,
     }).setView(coordinates, 13, { animate: false })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(clinicMap)
     clinicMapMarkers = L.layerGroup().addTo(clinicMap)
-  } else if (!route) {
+    clinicMapPlaceMarkers = new Map()
+    clinicMapUserMoved = false
+    clinicMapProgrammaticMoveUntil = 0
+    setClinicMapSearchReference(center, 13)
+    const mapInstance = clinicMap
+    clinicMapCenterButton = addMapOverlayButton(
+      clinicMap,
+      'map-center-button',
+      'Pusatkan Lokasi',
+      mapTargetSvg,
+      () => {
+        const currentState = window.__kkState
+        const target =
+          currentState?.gpsPosition ??
+          currentState?.trackedPosition ??
+          currentState?.clinicCenter ??
+          center
+        if (!Number.isFinite(Number(target.latitude)) || !Number.isFinite(Number(target.longitude))) return
+        clinicMapUserMoved = true
+        noteClinicMapProgrammaticMove(mapInstance, target, Math.max(15, mapInstance.getZoom()))
+        mapInstance.flyTo(
+          [Number(target.latitude), Number(target.longitude)],
+          Math.max(15, mapInstance.getZoom()),
+          { duration: 0.8 },
+        )
+      },
+    )
+    clinicMapSearchAreaButton = addMapOverlayButton(
+      clinicMap,
+      'clinic-search-area-button',
+      'Cari di area ini',
+      'Cari di area ini',
+      () => {
+        const mapCenter = mapInstance.getCenter()
+        clinicMapUserMoved = false
+        setClinicMapSearchReference(mapCenter, mapInstance.getZoom())
+        clinicMapSearchAreaButton.hidden = true
+        window.clinicSearchArea?.(mapCenter.lat, mapCenter.lng)
+      },
+    )
+    clinicMapSearchAreaButton.hidden = true
+    const updateSearchArea = () => {
+      if (clinicMap !== mapInstance || Date.now() < clinicMapProgrammaticMoveUntil) return
+      updateClinicMapSearchAreaButton()
+    }
+    clinicMap.on('moveend zoomend', updateSearchArea)
+  } else if (!route && !clinicMapUserMoved) {
     const currentCenter = clinicMap.getCenter()
     if (
       distanceMeters(
@@ -462,15 +637,17 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
         center,
       ) > 300
     ) {
-      clinicMap.setView(coordinates, clinicMap.getZoom(), { animate: false })
+      noteClinicMapProgrammaticMove(clinicMap, center, clinicMap.getZoom())
+      clinicMap.flyTo(coordinates, clinicMap.getZoom(), { duration: 0.8 })
     }
   }
   clinicMapMarkers.clearLayers()
+  clinicMapPlaceMarkers.clear()
   for (const place of places) {
     const color =
       place.category === 'Grooming' ? '#db2777' : place.category === 'Pet shop' ? '#d97706' : '#2563eb'
     const marker = L.circleMarker([place.latitude, place.longitude], {
-      radius: 8,
+      radius: place.id === clinicMapSelectedPlaceId ? 11 : 8,
       color: '#ffffff',
       weight: 2,
       fillColor: color,
@@ -485,8 +662,10 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
     hours.textContent = place.openingHours || 'Jam buka tidak tercantum'
     popup.append(name, details, hours)
     marker.bindPopup(popup)
-    marker.on('click', () => window.clinicRoute?.(place.id))
+    marker.on('click', () => window.clinicSelectPlace?.(place.id))
     marker.addTo(clinicMapMarkers)
+    clinicMapPlaceMarkers.set(place.id, marker)
+    if (place.id === clinicMapSelectedPlaceId) marker.openPopup()
   }
   const centerMarkerColor =
     centerSource === 'gps' ? '#2563eb' : centerSource === 'tracker' ? '#ef4444' : '#16a34a'
@@ -520,7 +699,15 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
     }).addTo(clinicMap)
     const routeTargetKey = `${route.targetId}:${route.fallback ? 'fallback' : 'road'}`
     if (clinicMapRouteTarget !== routeTargetKey) {
-      clinicMap.fitBounds(clinicMapRoute.getBounds(), { padding: [28, 28], maxZoom: 16 })
+      const bounds = clinicMapRoute.getBounds()
+      clinicMapUserMoved = true
+      noteClinicMapProgrammaticMove(clinicMap, bounds.getCenter())
+      clinicMap.fitBounds(bounds, {
+        padding: [36, 36],
+        maxZoom: 16,
+        animate: true,
+        duration: 0.8,
+      })
     }
   }
   clinicMapRouteTarget = route
@@ -1143,12 +1330,12 @@ function App() {
         if (trackerMarker && trackerUserMarker) {
           trackerMap.fitBounds(
             [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
-            { padding: [36, 36], maxZoom: 16 },
+            { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
           )
         } else if (trackerUserMarker) {
-          trackerMap.setView(trackerUserMarker.getLatLng(), Math.max(16, trackerMap.getZoom()))
+          trackerMap.flyTo(trackerUserMarker.getLatLng(), Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
         } else if (trackerMarker) {
-          trackerMap.setView(trackerMarker.getLatLng(), Math.max(16, trackerMap.getZoom()))
+          trackerMap.flyTo(trackerMarker.getLatLng(), Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
         }
       }
       window.centerTrackerMyLocation = () => {
@@ -1158,9 +1345,10 @@ function App() {
           return
         }
         if (trackerMap) {
-          trackerMap.setView(
+          trackerMap.flyTo(
             [Number(point.latitude), Number(point.longitude)],
             Math.max(16, trackerMap.getZoom()),
+            { duration: 0.8 },
           )
         }
       }
@@ -1622,10 +1810,19 @@ function App() {
           'Alamat tidak dicantumkan di OpenStreetMap'
         const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
         if (distanceKm > 5) return null
+        const name = String(tags.name ?? '').trim()
         return {
           id: `${element.type}/${element.id}`,
           category,
-          name: tags.name || `Tempat ${category.toLocaleLowerCase('id-ID')}`,
+          name:
+            name ||
+            clinicFallbackName(
+              category,
+              tags['addr:street'] || tags['addr:place'],
+              locality,
+              latitude,
+              longitude,
+            ),
           address,
           phone: tags['contact:phone'] || tags.phone || tags['contact:mobile'] || '',
           openingHours: tags.opening_hours || '',
@@ -1755,17 +1952,21 @@ function App() {
           const latitude = Number(coordinates?.[1])
           if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue
           const properties = feature.properties ?? {}
-          const name = properties.name || `Tempat ${searchedCategory.toLocaleLowerCase('id-ID')}`
+          const originalName = String(properties.name ?? '').trim()
           const emergency =
             searchedCategory === 'Klinik' &&
-            (properties.emergency === 'yes' || /emergency|darurat|24\s*jam|igd|siaga/i.test(name))
+            (properties.emergency === 'yes' || /emergency|darurat|24\s*jam|igd|siaga/i.test(originalName))
           const category = emergency
             ? 'Darurat'
-            : /groom|salon/i.test(name)
+            : /groom|salon/i.test(originalName)
               ? 'Grooming'
               : searchedCategory
           const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
           if (distanceKm > 5) continue
+          const area = [properties.district, properties.city, properties.state].filter(Boolean).join(', ')
+          const name =
+            originalName ||
+            clinicFallbackName(category, properties.street, area, latitude, longitude)
           const address = [
             [properties.housenumber, properties.street].filter(Boolean).join(' '),
             properties.district,
@@ -1942,6 +2143,21 @@ function App() {
           }
         }
       }
+      window.clinicSearchArea = (latitude, longitude) => {
+        const center = { latitude: Number(latitude), longitude: Number(longitude) }
+        if (!Number.isFinite(center.latitude) || !Number.isFinite(center.longitude)) {
+          window.toast('Titik tengah peta tidak valid. Geser peta lalu coba lagi.')
+          return
+        }
+        clinicMapUserMoved = false
+        clinicMapSelectedPlaceId = null
+        state.clinicQuery = ''
+        state.clinicRoute = null
+        clinicRouteRequestId += 1
+        clinicRouteController?.abort()
+        clinicRouteController = undefined
+        void loadClinicsAt(center, 'manual')
+      }
       const syncClinicData = () => {
         const shouldLoad =
           activeUser &&
@@ -1996,12 +2212,32 @@ function App() {
           void loadClinicsAt(center, 'gps')
         }
       }
+      window.clinicSelectPlace = (clinicId) => {
+        const clinic = state.clinics?.find((place) => place.id === clinicId)
+        if (!clinic || !Number.isFinite(clinic.latitude) || !Number.isFinite(clinic.longitude)) return
+        clinicMapSelectedPlaceId = clinicId
+        clinicMapUserMoved = true
+        state.clinicRoute = null
+        clinicRouteController?.abort()
+        clinicRouteController = undefined
+        clinicRouteRequestId += 1
+        window.R()
+        const marker = clinicMapPlaceMarkers?.get(clinicId)
+        if (!clinicMap || !marker) return
+        const target = marker.getLatLng()
+        const zoom = Math.max(15, clinicMap.getZoom())
+        noteClinicMapProgrammaticMove(clinicMap, target, zoom)
+        clinicMap.flyTo(target, zoom, { duration: 0.8 })
+        marker.openPopup()
+      }
       window.clinicRoute = async (clinicId) => {
         const clinic = state.clinics?.find((place) => place.id === clinicId)
         if (!clinic || !Number.isFinite(clinic.latitude) || !Number.isFinite(clinic.longitude)) {
           window.toast('Koordinat tempat tidak tersedia. Coba muat ulang daftar klinik.')
           return
         }
+        clinicMapSelectedPlaceId = clinicId
+        clinicMapUserMoved = true
         const center =
           state.gpsPosition ??
           state.clinicCenter ??
@@ -2107,6 +2343,8 @@ function App() {
           window.clinicQueryChanged('')
           return
         }
+        clinicMapUserMoved = false
+        clinicMapSelectedPlaceId = null
         clinicRouteRequestId += 1
         clinicRouteController?.abort()
         clinicRouteController = undefined
@@ -2195,8 +2433,11 @@ function App() {
         }
         const cards = places
           .map(
-            (place) =>
-              `<div class="card clinic-card"><div class="r sb"><span class="tag">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${place.distanceKm.toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3><div class="m">${clinicEscape(place.address)}</div><div class="clinic-hours"><span>${clinicEscape(place.openingHours || 'Jam buka tidak tercantum')}</span><b>${clinicEscape(clinicOpeningStatus(place.openingHours))}</b></div><div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRoute(this.dataset.clinicId)">Rute di Peta</button>${place.phone ? `<button class="btn s o" data-phone="${clinicEscape(place.phone)}" onclick="clinicPhone(this.dataset.phone)">Telepon</button>` : ''}</div></div>`,
+            (place) => {
+              const isSelected =
+                place.id === clinicMapSelectedPlaceId || place.id === route?.targetId
+              return `<article class="card clinic-card ${isSelected ? 'is-selected' : ''}" data-clinic-id="${clinicEscape(place.id)}" tabindex="0" aria-label="Lihat ${clinicEscape(place.name)} di peta" onclick="clinicSelectPlace(this.dataset.clinicId)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();clinicSelectPlace(this.dataset.clinicId)}"><div class="r sb"><span class="tag">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${place.distanceKm.toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3><div class="m">${clinicEscape(place.address)}</div><div class="clinic-hours"><span>${clinicEscape(place.openingHours || 'Jam buka tidak tercantum')}</span><b>${clinicEscape(clinicOpeningStatus(place.openingHours))}</b></div><div class="r"><button class="btn s o" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicSelectPlace(this.dataset.clinicId)">Lihat di Peta</button><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicRoute(this.dataset.clinicId)">Rute di Peta</button>${place.phone ? `<button class="btn s o" data-phone="${clinicEscape(place.phone)}" onclick="event.stopPropagation();clinicPhone(this.dataset.phone)">Telepon</button>` : ''}</div></article>`
+            },
           )
           .join('')
         const retryButton =
@@ -2227,7 +2468,9 @@ function App() {
         const locationNote =
           state.clinicLocationSource === 'default'
             ? 'GPS belum aktif; menampilkan tempat sekitar pusat Surabaya sementara.'
-            : 'Tempat dari OpenStreetMap dalam radius 5 km dari GPS atau lokasi kucing.'
+            : state.clinicLocationSource === 'manual'
+              ? 'Tempat dari OpenStreetMap dalam radius 5 km dari area yang dipilih di peta.'
+              : 'Tempat dari OpenStreetMap dalam radius 5 km dari GPS atau lokasi kucing.'
         return `<div class="r clinic-search"><input id="clinic-query" value="${clinicEscape(state.clinicQuery || '')}" placeholder="Cari kota atau alamat…" oninput="clinicQueryChanged(this.value)" onkeydown="if(event.key==='Enter')clinicSearch()"><button class="btn s" onclick="clinicSearch()">Cari</button></div><div class="m clinic-radius-note">${locationNote}</div><div class="r clinic-filters">${filterButtons}</div>${status}<div id="clinic-map" class="clinic-map" aria-label="Peta klinik, petshop, dan grooming sekitar"></div>${routePanel}${cards || empty}`
       }
       window.communitySetTab = (index) => {
