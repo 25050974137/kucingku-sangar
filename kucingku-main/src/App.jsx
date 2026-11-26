@@ -430,7 +430,7 @@ function removeClinicMap() {
   clinicMapRouteTarget = undefined
 }
 
-function syncClinicMap(element, center, places, route) {
+function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   if (!element || !center) {
     removeClinicMap()
     return
@@ -488,13 +488,23 @@ function syncClinicMap(element, center, places, route) {
     marker.on('click', () => window.clinicRoute?.(place.id))
     marker.addTo(clinicMapMarkers)
   }
+  const centerMarkerColor =
+    centerSource === 'gps' ? '#2563eb' : centerSource === 'tracker' ? '#ef4444' : '#16a34a'
+  const centerMarkerLabel =
+    centerSource === 'gps'
+      ? 'Lokasi Saya'
+      : centerSource === 'tracker'
+        ? 'Lokasi kucing'
+        : centerSource === 'manual'
+          ? 'Pusat pencarian'
+          : 'Pusat sementara'
   const centerMarker = L.circleMarker(coordinates, {
     radius: 8,
     color: '#ffffff',
     weight: 2,
-    fillColor: '#16a34a',
+    fillColor: centerMarkerColor,
     fillOpacity: 0.95,
-  }).bindTooltip('Lokasi pusat', { direction: 'top' })
+  }).bindTooltip(centerMarkerLabel, { direction: 'top' })
   centerMarker.addTo(clinicMapMarkers)
   if (clinicMapRoute) clinicMapRoute.remove()
   clinicMapRoute = undefined
@@ -639,7 +649,7 @@ function emptyLegacyData(state) {
   state.email = ''
   state.phone = ''
   state.pph = null
-  state.st = [0, 0]
+  state.st = [0, 1]
   state.dk = 0
   state.out = 0
 }
@@ -842,7 +852,6 @@ function App() {
       let dmPollTimer
       let storyTimer
       let geoWatchId
-      let trackerNavigationWatchId
       let trackerNavigationRouteController
       let trackerNavigationRouteTimeout
       let trackerNavigationRefreshTimer
@@ -862,6 +871,8 @@ function App() {
       let trackerRealtimeKey = ''
       let trackerHistoryKey = ''
       const locationOptions = { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      const locationPermissionGuide =
+        'Izin lokasi ditolak. Aktifkan akses lokasi KucingKu di pengaturan browser/perangkat, lalu nyalakan kembali toggle "Izin lokasi" di Profil.'
       const raiseTrackerAlert = (type, message) => {
         state.trackerAlertStates ||= {}
         const lastAlertAt = state.trackerAlertStates[type]
@@ -973,10 +984,6 @@ function App() {
         state.trackerNavigationMessage = message
       }
       const stopTrackerNavigation = (render = true) => {
-        if (trackerNavigationWatchId !== undefined && navigator.geolocation) {
-          navigator.geolocation.clearWatch(trackerNavigationWatchId)
-          trackerNavigationWatchId = undefined
-        }
         window.clearTimeout(trackerNavigationRefreshTimer)
         trackerNavigationRefreshTimer = undefined
         window.clearTimeout(trackerNavigationRouteTimeout)
@@ -1096,71 +1103,37 @@ function App() {
           return
         }
         if (state.trackerNavigationActive) return
+        if (!state.st[1]) {
+          window.toast('Aktifkan Izin lokasi di Profil untuk memulai navigasi.')
+          return
+        }
         trackerNavigationCatCode = state.cats[state.cur]?.catCode ?? ''
         if (!navigator.geolocation) {
           state.trackerNavigationError = 'GPS tidak didukung perangkat ini.'
-          state.trackerNavigationActive = true
+          state.trackerNavigationActive = false
+          window.toast(state.trackerNavigationError)
           window.R()
           return
         }
         state.trackerNavigationActive = true
-        state.trackerNavigationPosition = null
+        const currentPosition = state.gpsPosition
+        const origin = validNavigationPoint(currentPosition)
+          ? {
+              latitude: Number(currentPosition.latitude),
+              longitude: Number(currentPosition.longitude),
+            }
+          : null
+        state.trackerNavigationPosition = origin
         state.trackerNavigationRoute = []
         state.trackerNavigationFallback = false
         state.trackerNavigationDistanceMeters = null
         state.trackerNavigationDurationSeconds = null
         state.trackerNavigationError = ''
-        state.trackerNavigationMessage = 'Menunggu lokasi GPS…'
-        try {
-          trackerNavigationWatchId = navigator.geolocation.watchPosition(
-            (position) => {
-              if (!state.trackerNavigationActive) return
-              const origin = {
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-              }
-              if (!validNavigationPoint(origin)) {
-                state.trackerNavigationError = 'Koordinat GPS perangkat tidak valid.'
-                window.R()
-                return
-              }
-              state.trackerNavigationPosition = origin
-              state.trackerNavigationError = ''
-              const currentDestination = state.trackedPosition
-              if (
-                validNavigationPoint(currentDestination) &&
-                (state.trackerNavigationFallback || !state.trackerNavigationRoute.length)
-              ) {
-                setNavigationFallback(
-                  origin,
-                  currentDestination,
-                  state.trackerNavigationFallback
-                    ? state.trackerNavigationMessage
-                    : 'Menghitung rute jalan…',
-                )
-              }
-              window.R()
-            },
-            (error) => {
-              if (!state.trackerNavigationActive) return
-              if (error.code === 1 && trackerNavigationWatchId !== undefined) {
-                navigator.geolocation.clearWatch(trackerNavigationWatchId)
-                trackerNavigationWatchId = undefined
-              }
-              state.trackerNavigationError =
-                error.code === 1
-                  ? 'Izin lokasi ditolak. Izinkan akses lokasi untuk navigasi.'
-                  : error.code === 3
-                    ? 'GPS belum memberi lokasi. Periksa layanan lokasi lalu coba lagi.'
-                    : 'Lokasi GPS belum tersedia. Periksa sinyal GPS lalu coba lagi.'
-              window.R()
-            },
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
-          )
-        } catch (error) {
-          state.trackerNavigationError =
-            error instanceof Error ? error.message : 'GPS tidak dapat dimulai.'
-          showError(error)
+        state.trackerNavigationMessage = origin
+          ? 'Menghitung rute jalan…'
+          : 'Menunggu lokasi GPS…'
+        if (origin) {
+          setNavigationFallback(origin, destination, state.trackerNavigationMessage)
         }
         window.R()
       }
@@ -1181,8 +1154,7 @@ function App() {
       window.centerTrackerMyLocation = () => {
         const point = state.trackerNavigationPosition || state.gpsPosition
         if (!validNavigationPoint(point)) {
-          requestLocation()
-          window.toast('Sedang mencari lokasi GPS perangkat…')
+          window.toast('Menunggu lokasi GPS. Periksa toggle Izin lokasi di Profil.')
           return
         }
         if (trackerMap) {
@@ -1194,8 +1166,10 @@ function App() {
       }
       const showLocationError = (error) => {
         if (error.code === 1) {
-          state.gpsError = 'Izin lokasi ditolak. Aktifkan izin lokasi untuk memakai GPS.'
+          state.gpsError = locationPermissionGuide
           locationPermissionDenied = true
+          state.st[1] = 0
+          stopTrackerNavigation(false)
           stopLocationWatch()
         } else {
           state.gpsError =
@@ -1216,8 +1190,9 @@ function App() {
         }
         if (
           isReady &&
-          (state.tab === 2 || (state.tab === 3 && state.sub[1] === 2))
+          (error.code === 1 || state.tab === 2 || (state.tab === 3 && state.sub[1] === 2))
         ) window.R()
+        if (error.code === 1) window.toast(state.gpsError)
       }
       const readBatteryPercent = async () => {
         if (typeof navigator.getBattery !== 'function') return null
@@ -1441,6 +1416,21 @@ function App() {
         state.gpsPosition = point
         lastGpsPositionAt = Date.now()
         state.gpsError = ''
+        if (state.trackerNavigationActive) {
+          const origin = { latitude: point.latitude, longitude: point.longitude }
+          state.trackerNavigationPosition = origin
+          state.trackerNavigationError = ''
+          if (
+            validNavigationPoint(state.trackedPosition) &&
+            (state.trackerNavigationFallback || !state.trackerNavigationRoute.length)
+          ) {
+            setNavigationFallback(
+              origin,
+              state.trackedPosition,
+              'Menghitung rute jalan…',
+            )
+          }
+        }
         if (!state.zone.center) {
           state.zone.center = { latitude: point.latitude, longitude: point.longitude }
         }
@@ -1448,33 +1438,8 @@ function App() {
         const clinicChanged = updateClinicFromGps(point)
         if (isReady && (state.tab === 2 || clinicChanged)) window.R()
       }
-      const requestLocation = () => {
-        if (!navigator.geolocation) {
-          state.gpsError = 'Geolokasi tidak didukung perangkat atau browser ini.'
-          if (clinicViewActive && state.clinicLocationSource !== 'manual') {
-            state.clinicLocating = false
-            state.clinicErrorStage = 'geolocation'
-            state.clinicError =
-              'GPS tidak didukung perangkat ini. Izinkan akses lokasi atau cari nama kota/daerah secara manual.'
-          }
-          const errorElement = document.querySelector('#gps-error')
-          if (errorElement) {
-            errorElement.textContent = state.gpsError
-            errorElement.hidden = false
-          }
-          return
-        }
-        locationPermissionDenied = false
-        state.gpsError = ''
-        const errorElement = document.querySelector('#gps-error')
-        if (errorElement) errorElement.hidden = true
-        navigator.geolocation.getCurrentPosition(updateLocation, showLocationError, locationOptions)
-        if (geoWatchId === undefined) {
-          geoWatchId = navigator.geolocation.watchPosition(updateLocation, showLocationError, locationOptions)
-        }
-      }
       const syncLocationWatch = () => {
-        const shouldWatch = activeUser && isReady
+        const shouldWatch = activeUser && isReady && Boolean(state.st[1])
         if (!shouldWatch) {
           stopLocationWatch()
           state.gpsPosition = null
@@ -1482,10 +1447,10 @@ function App() {
           return
         }
         if (!navigator.geolocation) {
+          state.st[1] = 0
           state.gpsError = 'Geolokasi tidak didukung perangkat atau browser ini.'
           state.clinicErrorStage = 'geolocation'
-          state.clinicError =
-            'GPS tidak didukung perangkat ini. Izinkan akses lokasi atau cari nama kota/daerah secara manual.'
+          state.clinicError = state.gpsError
           state.clinicLocating = false
           const errorElement = document.querySelector('#gps-error')
           if (errorElement) {
@@ -1493,19 +1458,41 @@ function App() {
             errorElement.hidden = false
           }
           clinicStatus(state.clinicError)
+          window.toast(state.gpsError)
+          saveState(state)
+          window.R()
           return
         }
         if (locationPermissionDenied) return
         if (geoWatchId !== undefined) return
         state.gpsError = ''
-        geoWatchId = navigator.geolocation.watchPosition(updateLocation, showLocationError, locationOptions)
+        try {
+          geoWatchId = navigator.geolocation.watchPosition(
+            updateLocation,
+            showLocationError,
+            locationOptions,
+          )
+        } catch (error) {
+          state.st[1] = 0
+          state.gpsError =
+            error instanceof Error
+              ? `GPS tidak dapat dimulai: ${error.message}`
+              : 'GPS tidak dapat dimulai. Periksa izin lokasi perangkat.'
+          window.toast(state.gpsError)
+          saveState(state)
+          window.R()
+        }
       }
       const handleLocationVisibility = () => {
-        if (document.visibilityState !== 'visible' || !activeUser || !isReady) return
-        if (locationPermissionDenied) {
-          locationPermissionDenied = false
-          syncLocationWatch()
-        }
+        if (
+          document.visibilityState !== 'visible' ||
+          !activeUser ||
+          !isReady ||
+          !state.st[1] ||
+          locationPermissionDenied ||
+          geoWatchId !== undefined
+        ) return
+        syncLocationWatch()
       }
       document.addEventListener('visibilitychange', handleLocationVisibility)
       let clinicRequestId = 0
@@ -2088,52 +2075,6 @@ function App() {
         state.clinicRoute = null
         window.R()
       }
-      window.clinicUseLocation = () => {
-        clinicRouteRequestId += 1
-        clinicRouteController?.abort()
-        clinicRouteController = undefined
-        state.clinicRoute = null
-        if (!navigator.geolocation) {
-          state.clinicError = 'GPS tidak didukung perangkat ini. Cari kota atau alamat secara manual.'
-          state.clinicErrorStage = 'geolocation'
-          state.clinicLocating = false
-          window.R()
-          return
-        }
-        state.clinicLocationSource = 'gps'
-        state.clinicError = ''
-        state.clinicErrorStage = ''
-        state.clinicLocating = true
-        state.clinicLoading = false
-        state.clinicsLoaded = false
-        window.R()
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            if (!clinicViewActive) return
-            const center = {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-            }
-            state.gpsPosition = { ...center, accuracy: position.coords.accuracy }
-            lastGpsPositionAt = Date.now()
-            state.gpsError = ''
-            void loadClinicsAt(center, 'gps')
-          },
-          (error) => {
-            if (!clinicViewActive) return
-            state.clinicLocating = false
-            state.clinicErrorStage = 'geolocation'
-            state.clinicError =
-              error.code === 1
-                ? 'Izin lokasi ditolak. Izinkan akses lokasi atau cari kota/alamat secara manual.'
-                : error.code === 3
-                  ? 'Waktu mendapatkan lokasi habis. Periksa layanan lokasi atau cari kota/alamat secara manual.'
-                  : 'Lokasi belum tersedia. Periksa GPS atau cari kota/alamat secara manual.'
-            window.R()
-          },
-          { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 },
-        )
-      }
       window.clinicQueryChanged = (value) => {
         state.clinicQuery = value
         if (value.trim() || state.clinicLocationSource !== 'manual') return
@@ -2211,12 +2152,7 @@ function App() {
           return
         }
         if (state.clinicErrorStage === 'geolocation') {
-          locationPermissionDenied = false
-          state.clinicError = ''
-          state.clinicErrorStage = ''
-          state.clinicLocating = true
-          syncLocationWatch()
-          window.R()
+          window.toast('Aktifkan izin lokasi perangkat, lalu nyalakan kembali toggle Izin lokasi di Profil.')
           return
         }
         if (state.clinicCenter) {
@@ -2263,8 +2199,12 @@ function App() {
               `<div class="card clinic-card"><div class="r sb"><span class="tag">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${place.distanceKm.toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3><div class="m">${clinicEscape(place.address)}</div><div class="clinic-hours"><span>${clinicEscape(place.openingHours || 'Jam buka tidak tercantum')}</span><b>${clinicEscape(clinicOpeningStatus(place.openingHours))}</b></div><div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRoute(this.dataset.clinicId)">Rute di Peta</button>${place.phone ? `<button class="btn s o" data-phone="${clinicEscape(place.phone)}" onclick="clinicPhone(this.dataset.phone)">Telepon</button>` : ''}</div></div>`,
           )
           .join('')
+        const retryButton =
+          state.clinicErrorStage === 'geolocation'
+            ? ''
+            : '<br><br><button class="btn s" onclick="clinicRetry()">Coba lagi</button>'
         const status = state.clinicError
-          ? `<div class="empty">${clinicEscape(state.clinicError)}<br><br><button class="btn s" onclick="clinicRetry()">Coba lagi</button></div>`
+          ? `<div class="empty" role="status">${clinicEscape(state.clinicError)}${retryButton}</div>`
           : state.clinicLoading
             ? '<div class="empty">Memuat tempat terdekat…</div>'
             : state.clinicLocating
@@ -2288,7 +2228,7 @@ function App() {
           state.clinicLocationSource === 'default'
             ? 'GPS belum aktif; menampilkan tempat sekitar pusat Surabaya sementara.'
             : 'Tempat dari OpenStreetMap dalam radius 5 km dari GPS atau lokasi kucing.'
-        return `<div class="r clinic-search"><input id="clinic-query" value="${clinicEscape(state.clinicQuery || '')}" placeholder="Cari kota atau alamat…" oninput="clinicQueryChanged(this.value)" onkeydown="if(event.key==='Enter')clinicSearch()"><button class="btn s" onclick="clinicSearch()">Cari</button></div><button class="btn s o" style="margin-top:8px" onclick="clinicUseLocation()">Gunakan lokasi saya</button><div class="m clinic-radius-note">${locationNote}</div><div class="r clinic-filters">${filterButtons}</div>${status}<div id="clinic-map" class="clinic-map" aria-label="Peta klinik, petshop, dan grooming sekitar"></div>${routePanel}${cards || empty}`
+        return `<div class="r clinic-search"><input id="clinic-query" value="${clinicEscape(state.clinicQuery || '')}" placeholder="Cari kota atau alamat…" oninput="clinicQueryChanged(this.value)" onkeydown="if(event.key==='Enter')clinicSearch()"><button class="btn s" onclick="clinicSearch()">Cari</button></div><div class="m clinic-radius-note">${locationNote}</div><div class="r clinic-filters">${filterButtons}</div>${status}<div id="clinic-map" class="clinic-map" aria-label="Peta klinik, petshop, dan grooming sekitar"></div>${routePanel}${cards || empty}`
       }
       window.communitySetTab = (index) => {
         if (!Number.isInteger(index) || index < 0 || index > 2) return
@@ -2307,7 +2247,6 @@ function App() {
           .join('')
         return `<div class="r sb" style="margin-bottom:14px"><h1>Komunitas</h1><button class="btn s o" onclick="openInbox()" aria-label="Pesan langsung">Pesan</button></div><div class="seg" role="tablist">${tabs}</div><div role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div>`
       }
-      window.requestTrackLocation = requestLocation
       const originalMapView = window.mapv
       window.mapv = () => {
         if (
@@ -2588,6 +2527,7 @@ function App() {
       const originalMoney = window.money
       const originalHealth = window.health
       const originalChart = window.chart
+      const originalProfile = window.prof
 
       const syncBottomNavigation = () => {
         const nav = document.querySelector('#nv')
@@ -2604,6 +2544,41 @@ function App() {
       window.auth = (mode = 0) => {
         originalAuth(mode)
         syncBottomNavigation()
+      }
+
+      window.prof = (...args) =>
+        originalProfile(...args).replace(
+          'onclick="S.st[1]^=1;R()"',
+          'onclick="toggleLocationPermission()"',
+        ).replace(
+          'Hubungkan GPS di Lacak.',
+          'Nyalakan Izin lokasi di Profil untuk pembaruan GPS otomatis.',
+        )
+
+      window.toggleLocationPermission = () => {
+        const enabling = !state.st[1]
+        if (enabling && !navigator.geolocation) {
+          state.gpsError = 'Geolokasi tidak didukung perangkat atau browser ini.'
+          state.st[1] = 0
+          window.R()
+          window.toast(state.gpsError)
+          return
+        }
+        state.st[1] = enabling ? 1 : 0
+        locationPermissionDenied = false
+        state.gpsError = ''
+        if (!enabling) {
+          stopTrackerNavigation(false)
+          stopLocationWatch()
+          state.gpsPosition = null
+          state.gpsDistance = 0
+        }
+        window.R()
+        window.toast(
+          enabling
+            ? 'Meminta izin lokasi perangkat…'
+            : 'Pelacakan lokasi perangkat dimatikan.',
+        )
       }
 
       window.app = async (registering) => {
@@ -2693,6 +2668,7 @@ function App() {
             state.clinicCenter ?? state.gpsPosition ?? state.trackedPosition,
             clinicMapPlaces,
             state.clinicRoute,
+            state.clinicLocationSource,
           )
         } else {
           removeClinicMap()
@@ -2878,7 +2854,9 @@ function App() {
         }
         legacyState.taskDate = today
         legacyState.dk = loaded.preferences.darkMode ?? 0
-        legacyState.st = loaded.preferences.settings ?? [0, 0]
+        const savedSettings = loaded.preferences.settings
+        legacyState.st = Array.isArray(savedSettings) ? [...savedSettings] : [0, 1]
+        if (legacyState.st[1] === undefined) legacyState.st[1] = 1
         legacyState.name =
           loaded.preferences.fullName ||
           user.user_metadata?.full_name ||
