@@ -3,6 +3,32 @@
   min-height: 100dvh;
 }
 
+#prototype-root #sc {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+#prototype-root #nv {
+  z-index: 50;
+}
+
+#prototype-root #tracker-live-map,
+#prototype-root #clinic-map,
+#prototype-root .leaflet-container {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 16px;
+  isolation: isolate;
+}
+
+#prototype-root #tracker-live-map {
+  border-radius: 20px;
+}
+
+#prototype-root .tracker-mini-map {
+  touch-action: pan-y;
+}
+
 .tracker-cat-icon {
   background: transparent;
   border: 0;
@@ -339,6 +365,20 @@ body.native-app #ph {
 
 .clinic-route-panel .m {
   margin-top: 5px;
+}
+
+.clinic-hours {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 10px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.clinic-hours b {
+  color: #475569;
+  text-align: right;
 }
 
 @supports (height: 100svh) {
