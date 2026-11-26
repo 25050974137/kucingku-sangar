@@ -2589,8 +2589,21 @@ function App() {
       const originalHealth = window.health
       const originalChart = window.chart
 
+      const syncBottomNavigation = () => {
+        const nav = document.querySelector('#nv')
+        const authOverlay = document.querySelector('#au')
+        const showNavigation =
+          Boolean(activeUser) && Boolean(authOverlay?.classList.contains('off'))
+        if (nav) {
+          nav.hidden = !showNavigation
+          if (!showNavigation) nav.replaceChildren()
+        }
+        mountRef.current?.classList.toggle('auth-screen', !showNavigation)
+      }
+
       window.auth = (mode = 0) => {
         originalAuth(mode)
+        syncBottomNavigation()
       }
 
       window.app = async (registering) => {
@@ -2632,6 +2645,7 @@ function App() {
         const previousTrackerDetails = document.querySelector('.tracker-details')
         const trackerDetailsOpen = previousTrackerDetails?.open ?? false
         const result = originalRender(...args)
+        syncBottomNavigation()
         const renderedTrackerMap = document.querySelector('#tracker-live-map')
         const renderedClinicMap = document.querySelector('#clinic-map')
         const renderedTrackerDetails = document.querySelector('.tracker-details')
@@ -2739,7 +2753,7 @@ function App() {
           window.__kkAiHistory = []
           window.__kkUser = null
           window.auth(0)
-          originalRender()
+          window.R()
         } catch (error) {
           showError(error)
         }

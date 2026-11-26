@@ -7,8 +7,16 @@
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
+#prototype-root.auth-screen #sc {
+  padding-bottom: 0;
+}
+
 #prototype-root #nv {
   z-index: 50;
+}
+
+#prototype-root #nv[hidden] {
+  display: none;
 }
 
 #prototype-root #tracker-live-map,
