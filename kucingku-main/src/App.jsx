@@ -1938,7 +1938,7 @@ function App() {
           tags['addr:street'] ||
           'Alamat tidak dicantumkan di OpenStreetMap'
         const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-        if (distanceKm > 6) return null
+        if (distanceKm > 7) return null
         const name = String(tags.name ?? '').trim()
         return {
           id: `${element.type}/${element.id}`,
@@ -1967,7 +1967,7 @@ function App() {
             ...place,
             distanceKm: distanceMeters(center, place) / 1000,
           }))
-          .filter((place) => place.distanceKm <= 6)
+          .filter((place) => place.distanceKm <= 7)
           .sort((first, second) => first.distanceKm - second.distanceKm)
       }
       const curatedClinicsAt = (center) =>
@@ -1977,7 +1977,7 @@ function App() {
             distanceKm: distanceMeters(center, place) / 1000,
             openingStatus: clinicOpeningStatus(place.openingHours),
           }))
-          .filter((place) => place.distanceKm <= 6)
+          .filter((place) => place.distanceKm <= 7)
       const clinicCacheDuration = 15 * 60 * 1000
       const restoreClinicCache = (center, source) => {
         if (!clinicCache || Date.now() - clinicCache.timestamp >= clinicCacheDuration) {
@@ -2032,55 +2032,70 @@ function App() {
         const endpoints = [
           'https://overpass-api.de/api/interpreter',
           'https://overpass.kumi.systems/api/interpreter',
+          'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
         ]
-        let lastError
-        for (const endpoint of endpoints) {
-          if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
+        const requestControllers = []
+        const failures = []
+        let emptyResponses = 0
+        const attempts = endpoints.map((endpoint) => {
           const requestController = new AbortController()
+          requestControllers.push(requestController)
           const abortRequest = () => requestController.abort()
           signal.addEventListener('abort', abortRequest, { once: true })
-          const timeout = window.setTimeout(abortRequest, 7000)
-          try {
-            const response = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-              body: `data=${encodeURIComponent(query)}`,
-              signal: requestController.signal,
-            })
-            if (!response.ok) throw new Error(`Layanan OpenStreetMap merespons HTTP ${response.status}.`)
-            const data = await readServiceJson(response, 'Overpass OpenStreetMap')
-            if (!Array.isArray(data.elements)) {
-              throw new Error('Respons OpenStreetMap tidak berisi daftar tempat.')
-            }
-            return data
-          } catch (error) {
-            if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-            lastError =
-              requestController.signal.aborted
-                ? new Error('Waktu permintaan Overpass habis.')
+          return (async () => {
+            const timeout = window.setTimeout(abortRequest, 7000)
+            try {
+              const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                  Accept: 'application/json',
+                  'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                },
+                body: `data=${encodeURIComponent(query)}`,
+                signal: requestController.signal,
+              })
+              if (!response.ok) {
+                throw new Error(`Mirror Overpass merespons HTTP ${response.status}.`)
+              }
+              const data = await readServiceJson(response, 'Overpass OpenStreetMap')
+              if (!Array.isArray(data.elements)) {
+                throw new Error('Respons Overpass tidak berisi daftar tempat.')
+              }
+              if (!data.elements.length) {
+                emptyResponses += 1
+                throw new Error('Mirror Overpass tidak menemukan tempat di radius ini.')
+              }
+              return data
+            } catch (error) {
+              if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
+              const failure = requestController.signal.aborted
+                ? new Error('Waktu permintaan mirror Overpass habis.')
                 : error
-          } finally {
-            window.clearTimeout(timeout)
-            signal.removeEventListener('abort', abortRequest)
-          }
+              failures.push(failure)
+              throw failure
+            } finally {
+              window.clearTimeout(timeout)
+              signal.removeEventListener('abort', abortRequest)
+            }
+          })()
+        })
+        try {
+          return await Promise.any(attempts)
+        } catch {
+          if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
+          if (emptyResponses) return { elements: [] }
+          throw new Error(
+            failures.map((error) => error.message).join(' · ') ||
+              'Semua mirror Overpass sementara tidak tersedia.',
+          )
+        } finally {
+          requestControllers.forEach((requestController) => requestController.abort())
         }
-        throw lastError instanceof Error
-          ? lastError
-          : new Error('Layanan OpenStreetMap tidak dapat dihubungi.')
       }
       const clinicOverpassQuery = (center) => {
         const latitude = center.latitude.toFixed(6)
         const longitude = center.longitude.toFixed(6)
-        const selectors = [
-          ...['node', 'way', 'relation'].flatMap((type) => [
-            `${type}["amenity"="veterinary"]`,
-            `${type}["shop"="pet"]`,
-            `${type}["shop"="pet_grooming"]`,
-            `${type}["amenity"="dog_wash"]`,
-            `${type}["name"~"grooming",i]`,
-          ]),
-        ]
-        return `[out:json][timeout:15];(${selectors.map((selector) => `${selector}(around:6000,${latitude},${longitude});`).join('')});out center 120;`
+        return `[out:json][timeout:8];(nwr["amenity"="veterinary"](around:7000,${latitude},${longitude});nwr["shop"="pet"](around:7000,${latitude},${longitude});nwr["shop"="pet_grooming"](around:7000,${latitude},${longitude});nwr["amenity"="dog_wash"](around:7000,${latitude},${longitude});nwr["name"~"grooming|salon",i](around:7000,${latitude},${longitude}););out center 30;`
       }
       const parsePhotonPlaces = (features, searchedCategory, center) => {
         const places = []
@@ -2100,7 +2115,7 @@ function App() {
               ? 'Grooming'
               : searchedCategory
           const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-          if (distanceKm > 6) continue
+          if (distanceKm > 7) continue
           const area = [properties.district, properties.city, properties.state].filter(Boolean).join(', ')
           const name =
             originalName ||
@@ -2135,7 +2150,7 @@ function App() {
       const fetchPhotonPlaces = async (center, signal) => {
         const searches = [
           { query: 'klinik hewan', category: 'Klinik' },
-          { query: 'pet shop', category: 'Pet shop' },
+          { query: 'petshop', category: 'Pet shop' },
           { query: 'grooming', category: 'Grooming' },
         ]
         const results = await Promise.allSettled(
@@ -2143,13 +2158,13 @@ function App() {
             const requestController = new AbortController()
             const abortRequest = () => requestController.abort()
             signal.addEventListener('abort', abortRequest, { once: true })
-            const timeout = window.setTimeout(abortRequest, 10000)
+            const timeout = window.setTimeout(abortRequest, 7000)
             try {
               const url = new URL('https://photon.komoot.io/api/')
               url.searchParams.set('q', query)
               url.searchParams.set('lat', String(center.latitude))
               url.searchParams.set('lon', String(center.longitude))
-              url.searchParams.set('limit', '40')
+              url.searchParams.set('limit', '10')
               const response = await fetch(url, { signal: requestController.signal })
               if (!response.ok) throw new Error(`Photon merespons HTTP ${response.status}.`)
               const data = await readServiceJson(response, 'Photon')
@@ -2186,14 +2201,26 @@ function App() {
         return [...uniquePlaces.values()]
       }
       const fetchNominatimPlaces = async (center, locationQuery, categories, signal) => {
-        const searchTerms = {
-          Klinik: `klinik hewan ${locationQuery}`,
-          'Pet shop': `petshop ${locationQuery}`,
-          Grooming: `grooming hewan ${locationQuery}`,
-        }
+        const searches = [
+          { query: 'klinik hewan', category: 'Klinik' },
+          { query: 'dokter hewan', category: 'Klinik' },
+          { query: 'petshop', category: 'Pet shop' },
+          { query: 'grooming hewan', category: 'Grooming' },
+        ].filter((search) => categories.includes(search.category))
+        const latitudeDelta = 7 / 111.32
+        const longitudeDelta =
+          7 / (111.32 * Math.max(Math.cos((center.latitude * Math.PI) / 180), 0.15))
+        const viewbox = [
+          center.longitude - longitudeDelta,
+          center.latitude + latitudeDelta,
+          center.longitude + longitudeDelta,
+          center.latitude - latitudeDelta,
+        ].join(',')
         const places = []
+        const failures = []
         let lastRequestAt = 0
-        for (const category of categories) {
+        let successfulSearches = 0
+        for (const { query, category } of searches) {
           if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
           const delay = Math.max(0, 1000 - (Date.now() - lastRequestAt))
           if (delay) {
@@ -2213,23 +2240,37 @@ function App() {
           const url = new URL('https://nominatim.openstreetmap.org/search')
           url.searchParams.set('format', 'jsonv2')
           url.searchParams.set('countrycodes', 'id')
-          url.searchParams.set('limit', '15')
+          url.searchParams.set('limit', '10')
           url.searchParams.set('addressdetails', '1')
           url.searchParams.set('extratags', '1')
-          url.searchParams.set('q', searchTerms[category])
-          lastRequestAt = Date.now()
-          const results = await fetchClinicJson(
-            url,
-            signal,
-            'Nominatim OpenStreetMap',
-            { headers: { 'Accept-Language': 'id' } },
+          url.searchParams.set('viewbox', viewbox)
+          url.searchParams.set('bounded', '1')
+          url.searchParams.set(
+            'q',
+            [query, locationQuery].filter(Boolean).join(' '),
           )
+          lastRequestAt = Date.now()
+          let results
+          try {
+            results = await fetchClinicJson(
+              url,
+              signal,
+              'Nominatim OpenStreetMap',
+              { headers: { 'Accept-Language': 'id' } },
+              2500,
+            )
+            successfulSearches += 1
+          } catch (error) {
+            if (signal.aborted || error.name === 'AbortError') throw error
+            failures.push(error)
+            continue
+          }
           for (const result of results) {
             const latitude = Number(result.lat)
             const longitude = Number(result.lon)
             if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue
             const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-            if (distanceKm > 6) continue
+            if (distanceKm > 7) continue
             const addressData = result.address ?? {}
             const road = [
               addressData.house_number,
@@ -2273,7 +2314,63 @@ function App() {
             })
           }
         }
+        if (!successfulSearches) {
+          throw new Error(
+            failures.map((error) => error.message).join(' · ') ||
+              'Pencarian Nominatim sementara tidak tersedia.',
+          )
+        }
         return places
+      }
+      const mergeClinicPlaces = (groups) => {
+        const merged = []
+        const normalizeName = (name) =>
+          String(name ?? '')
+            .toLocaleLowerCase('id-ID')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]/g, '')
+        const score = (place) =>
+          (place.name.includes(' · ') ? 0 : 3) +
+          Math.min(place.name.length, 80) / 80 +
+          Number(Boolean(place.phone)) +
+          Number(Boolean(place.openingHours)) +
+          Number(place.address && !place.address.startsWith('Alamat tidak'))
+        for (const places of groups) {
+          for (const place of places) {
+            const name = normalizeName(place.name)
+            const duplicateIndex = merged.findIndex((candidate) => {
+              const distance = distanceMeters(candidate, place)
+              if (distance < 50) return true
+              const candidateName = normalizeName(candidate.name)
+              const similarName =
+                name.length >= 8 &&
+                candidateName.length >= 8 &&
+                (name === candidateName ||
+                  name.includes(candidateName) ||
+                  candidateName.includes(name))
+              return similarName && distance < 300
+            })
+            if (duplicateIndex < 0) {
+              merged.push(place)
+              continue
+            }
+            const existing = merged[duplicateIndex]
+            const preferred = score(place) > score(existing) ? place : existing
+            const other = preferred === existing ? place : existing
+            merged[duplicateIndex] = {
+              ...other,
+              ...preferred,
+              phone: preferred.phone || other.phone,
+              openingHours: preferred.openingHours || other.openingHours,
+              address:
+                preferred.address && !preferred.address.startsWith('Alamat tidak')
+                  ? preferred.address
+                  : other.address,
+            }
+          }
+        }
+        return merged
       }
       const loadClinicsAt = async (center, source = 'gps') => {
         clinicRequestController?.abort()
@@ -2298,139 +2395,100 @@ function App() {
         lastClinicFetchCenter = center
         lastClinicFetchSource = source
         const locationQuery = source === 'manual' ? state.clinicQuery.trim() : ''
-        let slowNominatimPromise
-        let slowNominatimTimer
-        let nominatimError
-        const startSlowNominatimSearch = () => {
-          if (!locationQuery || slowNominatimPromise || controller.signal.aborted) return
-          slowNominatimPromise = fetchNominatimPlaces(
-            center,
-            locationQuery,
-            ['Klinik', 'Pet shop', 'Grooming'],
-            controller.signal,
-          ).catch((error) => {
-            if (error.name !== 'AbortError' && !controller.signal.aborted) nominatimError = error
-            return []
-          })
-        }
-        if (locationQuery) {
-          slowNominatimTimer = window.setTimeout(startSlowNominatimSearch, 4000)
-        }
         window.R()
         try {
-          let places
-          let overpassError
-          let photonError
-          try {
-            const data = await fetchOverpass(clinicOverpassQuery(center), controller.signal)
-            const uniquePlaces = new Map()
-            for (const element of data.elements) {
-              const place = parseClinicPlace(element, center)
-              if (place) uniquePlaces.set(place.id, place)
-            }
-            places = [...uniquePlaces.values()]
-          } catch (error) {
-            if (error.name === 'AbortError' || controller.signal.aborted) throw error
-            overpassError = error
-            places = []
-          }
-          window.clearTimeout(slowNominatimTimer)
-          const categoryCount = (category) =>
-            places.filter((place) =>
-              category === 'Klinik'
-                ? place.category === 'Klinik' || place.category === 'Darurat'
-                : place.category === category,
-            ).length
-          const categories = ['Klinik', 'Pet shop', 'Grooming']
-          const missingCategories = categories.filter((category) => !categoryCount(category))
-          const needsNominatim =
-            locationQuery &&
-            (places.length < 6 || categories.some((category) => categoryCount(category) < 2))
-          if (missingCategories.length || (places.length < 6 && !places.length)) {
-            try {
-              const fallbackPlaces = await fetchPhotonPlaces(center, controller.signal)
-              const uniquePlaces = new Map()
-              for (const place of [...places, ...fallbackPlaces]) {
-                const key = `${place.name.toLocaleLowerCase('id-ID')}/${place.latitude.toFixed(4)}/${place.longitude.toFixed(4)}`
-                if (!uniquePlaces.has(key)) uniquePlaces.set(key, place)
-              }
-              places = [...uniquePlaces.values()]
-            } catch (error) {
-              if (error.name === 'AbortError' || controller.signal.aborted) throw error
-              photonError = error
-            }
-          }
-          const supplementCategories = categories.filter((category) => {
-            const count = places.filter((place) =>
-              category === 'Klinik'
-                ? place.category === 'Klinik' || place.category === 'Darurat'
-                : place.category === category,
-            ).length
-            return count < 2
-          })
-          if (slowNominatimPromise || (needsNominatim && supplementCategories.length)) {
-            try {
-              const fallbackPlaces =
-                slowNominatimPromise ??
+          const sourceResults = new Map()
+          const sources = [
+            {
+              name: 'Overpass',
+              fetch: async () => {
+                const data = await fetchOverpass(
+                  clinicOverpassQuery(center),
+                  controller.signal,
+                )
+                return data.elements
+                  .map((element) => parseClinicPlace(element, center))
+                  .filter(Boolean)
+              },
+            },
+            {
+              name: 'Photon',
+              fetch: () => fetchPhotonPlaces(center, controller.signal),
+            },
+            {
+              name: 'Nominatim',
+              fetch: () =>
                 fetchNominatimPlaces(
                   center,
                   locationQuery,
-                  supplementCategories,
+                  ['Klinik', 'Pet shop', 'Grooming'],
                   controller.signal,
-                )
-              const nominatimPlaces = await fallbackPlaces
-              const uniquePlaces = new Map()
-              for (const place of [...places, ...nominatimPlaces]) {
-                const key = `${place.name.toLocaleLowerCase('id-ID')}/${place.latitude.toFixed(4)}/${place.longitude.toFixed(4)}`
-                if (!uniquePlaces.has(key)) uniquePlaces.set(key, place)
+                ),
+            },
+          ]
+          const outcomes = await Promise.all(
+            sources.map(async (sourceTask) => {
+              try {
+                const places = await sourceTask.fetch()
+                if (requestId !== clinicRequestId || controller.signal.aborted) {
+                  return { success: false, places: [] }
+                }
+                sourceResults.set(sourceTask.name, places)
+                clinicPlaces = mergeClinicPlaces([
+                  ...sourceResults.values(),
+                  curatedClinicsAt(center),
+                ])
+                sortClinicsFrom(center)
+                if (clinicPlaces.length) {
+                  state.clinicsLoaded = true
+                  state.clinicError = ''
+                  state.clinicErrorStage = ''
+                  window.R()
+                }
+                return { success: true, places }
+              } catch (error) {
+                if (controller.signal.aborted || error.name === 'AbortError') {
+                  return { success: false, places: [] }
+                }
+                console.warn(`Pencarian tempat ${sourceTask.name} tidak tersedia.`, error)
+                return { success: false, places: [] }
               }
-              places = [...uniquePlaces.values()]
-            } catch (error) {
-              if (error.name === 'AbortError' || controller.signal.aborted) throw error
-              nominatimError = error
-            }
-          }
-          if (!places.length && (overpassError || photonError || nominatimError)) {
-            throw new Error(
-              [
-                overpassError instanceof Error ? `Overpass: ${overpassError.message}` : '',
-                photonError instanceof Error ? `Photon: ${photonError.message}` : '',
-                nominatimError instanceof Error ? `Nominatim: ${nominatimError.message}` : '',
-              ]
-                .filter(Boolean)
-                .join(' '),
-            )
-          }
-          const uniquePlaces = new Map()
-          for (const place of [...places, ...curatedClinicsAt(center)]) {
-            const key = `${place.name.toLocaleLowerCase('id-ID')}/${place.latitude.toFixed(4)}/${place.longitude.toFixed(4)}`
-            if (!uniquePlaces.has(key)) uniquePlaces.set(key, place)
-          }
-          places = [...uniquePlaces.values()]
-          if (requestId !== clinicRequestId) return
-          clinicPlaces = places
-          saveClinicCache(center, clinicPlaces)
+            }),
+          )
+          if (requestId !== clinicRequestId || controller.signal.aborted) return
+          const successfulSources = outcomes.filter((outcome) => outcome.success).length
+          clinicPlaces = mergeClinicPlaces([
+            ...sourceResults.values(),
+            curatedClinicsAt(center),
+          ])
           const activeCenter =
-            source === 'gps' && state.gpsPosition
+            source === 'gps' &&
+            state.gpsPosition &&
+            !clinicMapUserMoved &&
+            !(clinicMapSearchAreaButton && !clinicMapSearchAreaButton.hidden)
               ? { latitude: state.gpsPosition.latitude, longitude: state.gpsPosition.longitude }
               : center
           state.clinicCenter = activeCenter
           state.clinicSearchCenter = activeCenter
           sortClinicsFrom(activeCenter)
-          state.clinicsLoaded = true
+          state.clinicsLoaded =
+            successfulSources > 0 || state.clinics.length > 0
           state.clinicLoading = false
-          state.clinicError = ''
+          state.clinicError =
+            successfulSources || state.clinics.length
+              ? ''
+              : 'Pencarian tempat sementara tidak tersedia. Coba geser peta atau ulangi beberapa saat lagi.'
+          state.clinicErrorStage = state.clinicError ? 'places' : ''
+          if (successfulSources || clinicPlaces.length) saveClinicCache(center, clinicPlaces)
         } catch (error) {
           if (error.name === 'AbortError' || requestId !== clinicRequestId) return
+          console.error('Pencarian tempat Klinik tidak dapat diselesaikan.', error)
           state.clinicLoading = false
           state.clinicsLoaded = false
           state.clinicErrorStage = 'places'
           state.clinicError =
-            error instanceof Error
-              ? `Data tempat tidak dapat dimuat: ${error.message}`
-              : 'Data tempat tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.'
+            'Pencarian tempat sementara tidak tersedia. Coba geser peta atau ulangi beberapa saat lagi.'
         } finally {
-          window.clearTimeout(slowNominatimTimer)
           if (requestId === clinicRequestId) {
             clinicRequestController = undefined
             window.R()
@@ -2831,11 +2889,12 @@ function App() {
           selectClinicSearchLocation(center, query)
         } catch (error) {
           if (error.name === 'AbortError' || requestId !== clinicRequestId) return
+          console.warn('Pencarian lokasi Klinik tidak berhasil.', error)
           state.clinicLoading = false
           state.clinicsLoaded = false
           state.clinicErrorStage = 'nominatim'
           state.clinicError =
-            error instanceof Error ? error.message : 'Lokasi tidak dapat dicari. Coba lagi.'
+            'Lokasi belum ditemukan. Periksa ejaan atau pilih salah satu saran lokasi.'
           state.clinics = []
           state.clinicCenter = null
           state.clinicSearchCenter = null
@@ -2917,7 +2976,7 @@ function App() {
         const status = state.clinicError
           ? `<div class="empty" role="status">${clinicEscape(state.clinicError)}${retryButton}</div>`
           : state.clinicLoading
-            ? '<div class="empty">Memuat tempat terdekat…</div>'
+            ? '<div class="clinic-loading" role="status"><span class="clinic-loading-spinner" aria-hidden="true"></span>Mencari tempat di sekitar lokasi…</div>'
             : state.clinicLocating
               ? '<div class="empty">Mengambil lokasi perangkat…</div>'
               : ''
@@ -2933,14 +2992,14 @@ function App() {
             : ''
         const empty =
           !state.clinicLoading && !state.clinicLocating && !state.clinicError && state.clinicsLoaded && !places.length
-            ? `<div class="empty">${state.clinics?.length ? 'Tidak ada tempat pada kategori ini.' : 'Belum ada tempat ditemukan dalam radius 6 km.'}</div>`
+            ? `<div class="empty">${state.clinics?.length ? 'Tidak ada tempat pada kategori ini.' : 'Belum ada data terdaftar di area ini — coba geser peta atau perluas area pencarian.'}</div>`
             : ''
         const locationNote =
           state.clinicLocationSource === 'default'
             ? 'GPS belum aktif; menampilkan tempat sekitar pusat Surabaya sementara.'
             : state.clinicLocationSource === 'manual'
-              ? 'Tempat sekitar titik pencarian dalam radius 6 km.'
-              : 'Tempat sekitar GPS atau lokasi kucing dalam radius 6 km.'
+              ? 'Tempat sekitar titik pencarian dalam radius 7 km.'
+              : 'Tempat sekitar GPS atau lokasi kucing dalam radius 7 km.'
         const suggestions = (state.clinicSuggestions ?? [])
           .map(
             (suggestion, index) =>

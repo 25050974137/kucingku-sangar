@@ -478,6 +478,31 @@ body.native-app #ph {
   font-size: 11px;
 }
 
+.clinic-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 2px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.clinic-loading-spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid #dbeafe;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: clinic-spin 800ms linear infinite;
+}
+
+@keyframes clinic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .clinic-filters {
   flex-wrap: wrap;
   gap: 7px;
