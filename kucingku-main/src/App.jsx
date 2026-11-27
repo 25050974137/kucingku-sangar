@@ -184,6 +184,75 @@ function clinicMarkerColor(category) {
   return '#9333ea'
 }
 
+const petPlaceNamePatterns = [
+  { category: 'Klinik', pattern: /\b(klinik\s*hewan|dokter\s*hewan|drh\.?|vet|veterinary|veteriner|puskeswan|rumah\s*sakit\s*hewan|rsh|praktek\s*dokter\s*hewan)\b/i },
+  { category: 'Grooming', pattern: /\b(grooming|pet\s*grooming|cat\s*grooming|salon\s*(kucing|hewan|anjing)|mandi\s*kucing|cat\s*wash|dog\s*wash)\b/i },
+  { category: 'Pet shop', pattern: /\b(pet\s*shop|petshop|pet\s*store|pet\s*mart|pet\s*care|pet\s*house|cat\s*shop|cat\s*house|cat\s*hotel|penitipan\s*(kucing|hewan)|pakan\s*(kucing|hewan)|kebutuhan\s*(kucing|hewan))\b/i },
+]
+const nonPetPlaceTypes = new Set([
+  'city',
+  'town',
+  'village',
+  'suburb',
+  'hamlet',
+  'county',
+  'state',
+  'administrative',
+  'residential',
+  'road',
+  'highway',
+  'house',
+  'school',
+  'mosque',
+  'restaurant',
+  'cafe',
+  'bank',
+  'pharmacy',
+])
+
+function classifyAndValidatePlace(item) {
+  const place = { ...(item?.tags ?? {}), ...(item ?? {}) }
+  const amenity = place.amenity ?? (place.osm_key === 'amenity' ? place.osm_value : '')
+  const healthcare =
+    place.healthcare ?? (place.osm_key === 'healthcare' ? place.osm_value : '')
+  const shop = place.shop ?? (place.osm_key === 'shop' ? place.osm_value : '')
+  const craft = place.craft ?? (place.osm_key === 'craft' ? place.osm_value : '')
+  const explicitVeterinary =
+    amenity === 'veterinary' || healthcare === 'veterinary'
+  const name = String(place.name ?? '').trim()
+  const nameCategory =
+    petPlaceNamePatterns.find(({ pattern }) => pattern.test(name))?.category ?? null
+  const placeTypes = [
+    place.osm_value,
+    place.type,
+    place.place_type,
+    place.addresstype,
+  ]
+    .map((value) => String(value ?? '').toLocaleLowerCase('id-ID'))
+    .filter(Boolean)
+
+  if (placeTypes.some((type) => nonPetPlaceTypes.has(type))) return null
+  if (
+    !explicitVeterinary &&
+    !nameCategory &&
+    (placeTypes.includes('clinic') ||
+      placeTypes.includes('hospital') ||
+      amenity === 'clinic' ||
+      amenity === 'hospital')
+  ) return null
+
+  if (explicitVeterinary) return 'Klinik'
+  if (amenity === 'animal_boarding') return 'Pet shop'
+  if (shop === 'pet_grooming' || craft === 'pet_grooming') return 'Grooming'
+  if (shop === 'pet' || shop === 'pet_food') return 'Pet shop'
+
+  return nameCategory
+}
+
+function isValidPetPlace(item) {
+  return classifyAndValidatePlace(item) !== null
+}
+
 let trackerMap
 let trackerMapElement
 let trackerMapMiniMode = false
@@ -654,7 +723,7 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   }
   clinicMapMarkers.clearLayers()
   clinicMapPlaceMarkers.clear()
-  for (const place of places) {
+  for (const place of places.filter(isValidPetPlace)) {
     const color = clinicMarkerColor(place.category)
     const marker = L.circleMarker([place.latitude, place.longitude], {
       radius: place.id === clinicMapSelectedPlaceId ? 11 : 8,
@@ -1911,30 +1980,6 @@ function App() {
       const addPhotonIndonesiaBounds = (url) => {
         url.searchParams.set('bbox', '94.5,-11.5,141.5,6.5')
       }
-      const clinicPlaceCategory = (tags, name, fallbackCategory = '') => {
-        if (
-          tags.shop === 'pet_grooming' ||
-          tags.craft === 'pet_grooming' ||
-          tags.amenity === 'dog_wash' ||
-          /groom|salon/i.test(name)
-        ) {
-          return 'Grooming'
-        }
-        if (tags.shop === 'pet' || tags.shop === 'pet_food' || /pet\s*shop|petshop/i.test(name)) {
-          return 'Pet shop'
-        }
-        if (
-          tags.amenity === 'veterinary' ||
-          tags.healthcare === 'veterinary' ||
-          /klinik\s*hewan|dokter\s*hewan|puskeswan|veterinary|\bvet\b/i.test(name)
-        ) {
-          return 'Klinik'
-        }
-        if (/penitipan\s*(kucing|hewan)|cat\s*(care|hotel|house)/i.test(name)) {
-          return 'Pet shop'
-        }
-        return fallbackCategory
-      }
       const clinicSuggestionLabel = (properties, fallback = '') =>
         [
           properties.name,
@@ -2154,7 +2199,7 @@ function App() {
           tags.emergency === 'yes' ||
           tags['emergency:veterinary'] === 'yes' ||
           /emergency|darurat|24\s*jam|igd|siaga/i.test(tags.name ?? '')
-        const baseCategory = clinicPlaceCategory(tags, tags.name ?? '')
+        const baseCategory = classifyAndValidatePlace(tags)
         if (!baseCategory) return null
         const category = baseCategory === 'Klinik' && emergency ? 'Darurat' : baseCategory
         const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ')
@@ -2195,7 +2240,11 @@ function App() {
             ...place,
             distanceKm: distanceMeters(center, place) / 1000,
           }))
-          .filter((place) => place.distanceKm <= clinicPhotonRadiusKm)
+          .filter(
+            (place) =>
+              isValidPetPlace(place) &&
+              place.distanceKm <= clinicPhotonRadiusKm,
+          )
           .sort((first, second) => first.distanceKm - second.distanceKm)
       }
       const curatedClinicsAt = (center) =>
@@ -2205,7 +2254,11 @@ function App() {
             distanceKm: distanceMeters(center, place) / 1000,
             openingStatus: clinicOpeningStatus(place.openingHours),
           }))
-          .filter((place) => place.distanceKm <= clinicSearchRadiusKm)
+          .filter(
+            (place) =>
+              isValidPetPlace(place) &&
+              place.distanceKm <= clinicSearchRadiusKm,
+          )
       const clinicCacheDuration = 15 * 60 * 1000
       const restoreClinicCache = (center, source) => {
         if (!clinicCache || Date.now() - clinicCache.timestamp >= clinicCacheDuration) {
@@ -2328,11 +2381,11 @@ function App() {
         const latitude = center.latitude.toFixed(6)
         const longitude = center.longitude.toFixed(6)
         const namePattern =
-          'pet[ ]*shop|petshop|klinik[ ]*hewan|dokter[ ]*hewan|puskeswan|grooming|penitipan[ ]*(kucing|hewan)|cat[ ]*(care|hotel|house)'
+          'klinik[ ]*hewan|dokter[ ]*hewan|drh\\.?|vet|veterinary|veteriner|puskeswan|rumah[ ]*sakit[ ]*hewan|rsh|praktek[ ]*dokter[ ]*hewan|grooming|pet[ ]*grooming|cat[ ]*grooming|salon[ ]*(kucing|hewan|anjing)|mandi[ ]*kucing|cat[ ]*wash|dog[ ]*wash|pet[ ]*shop|petshop|pet[ ]*store|pet[ ]*mart|pet[ ]*care|pet[ ]*house|cat[ ]*shop|cat[ ]*house|cat[ ]*hotel|penitipan[ ]*(kucing|hewan)|pakan[ ]*(kucing|hewan)|kebutuhan[ ]*(kucing|hewan)'
         const radiusMeters = clinicSearchRadiusKm * 1000
-        return `[out:json][timeout:10];(nwr["amenity"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["healthcare"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"pet|pet_grooming|pet_food",i](around:${radiusMeters},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radiusMeters},${latitude},${longitude});nwr["amenity"="dog_wash"](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 50;`
+        return `[out:json][timeout:10];(nwr["amenity"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["healthcare"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"^(pet|pet_grooming|pet_food)$",i](around:${radiusMeters},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radiusMeters},${latitude},${longitude});nwr["amenity"="animal_boarding"](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 50;`
       }
-      const parsePhotonPlaces = (features, searchedCategory, center) => {
+      const parsePhotonPlaces = (features, center) => {
         const places = []
         for (const feature of features) {
           const coordinates = feature.geometry?.coordinates
@@ -2345,7 +2398,11 @@ function App() {
           ) continue
           const properties = feature.properties ?? {}
           const originalName = String(properties.name ?? '').trim()
-          const category = clinicPlaceCategory(properties, originalName, searchedCategory)
+          const category = classifyAndValidatePlace({
+            ...properties,
+            name: originalName,
+          })
+          if (!category) continue
           const emergency =
             category === 'Klinik' &&
             (properties.emergency === 'yes' || /emergency|darurat|24\s*jam|igd|siaga/i.test(originalName))
@@ -2385,13 +2442,13 @@ function App() {
       }
       const fetchPhotonPlaces = async (center, signal) => {
         const searches = [
-          { query: 'klinik hewan', category: 'Klinik' },
-          { query: 'dokter hewan', category: 'Klinik' },
-          { query: 'petshop', category: 'Pet shop' },
-          { query: 'grooming kucing', category: 'Grooming' },
+          'klinik hewan',
+          'dokter hewan',
+          'petshop',
+          'grooming kucing',
         ]
         const results = await Promise.allSettled(
-          searches.map(async ({ query, category }) => {
+          searches.map(async (query) => {
             const requestController = new AbortController()
             const abortRequest = () => requestController.abort()
             signal.addEventListener('abort', abortRequest, { once: true })
@@ -2414,7 +2471,7 @@ function App() {
               const response = await fetch(url, { signal: requestController.signal })
               if (!response.ok) throw new Error(`Photon merespons HTTP ${response.status}.`)
               const data = await readServiceJson(response, 'Photon')
-              return parsePhotonPlaces(data.features ?? [], category, center)
+              return parsePhotonPlaces(data.features ?? [], center)
             } catch (error) {
               if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
               if (requestController.signal.aborted) {
@@ -2502,13 +2559,12 @@ function App() {
         )
         if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
         let successfulSearches = 0
-        for (const [index, searchResult] of searchResults.entries()) {
+        for (const searchResult of searchResults) {
           if (searchResult.status === 'rejected') {
             failures.push(searchResult.reason)
             continue
           }
           successfulSearches += 1
-          const { category } = searches[index]
           for (const result of searchResult.value) {
             const latitude = Number(result.lat)
             const longitude = Number(result.lon)
@@ -2537,11 +2593,13 @@ function App() {
               .filter((part, index, parts) => part && parts.indexOf(part) === index)
               .join(', ')
             const name = String(result.name ?? '').trim()
-            const placeCategory = clinicPlaceCategory(
-              result.extratags ?? {},
+            const placeCategory = classifyAndValidatePlace({
+              ...(result.extratags ?? {}),
               name,
-              category,
-            )
+              type: result.type,
+              category: result.category,
+            })
+            if (!placeCategory) continue
             const openingHours = result.extratags?.opening_hours || ''
             places.push({
               id: `nominatim/${result.osm_type ?? 'place'}/${result.osm_id ?? `${latitude}/${longitude}`}`,
@@ -3198,7 +3256,9 @@ function App() {
               : 'Klinik Hewan'
         const filter = state.clinicFilter || 'Semua'
         const places = (state.clinics ?? []).filter(
-          (place) => filter === 'Semua' || categoryFor(place) === filter,
+          (place) =>
+            isValidPetPlace(place) &&
+            (filter === 'Semua' || categoryFor(place) === filter),
         )
         const selectedPlace = state.clinicRoute
           ? state.clinics?.find((place) => place.id === state.clinicRoute.targetId)
@@ -3721,12 +3781,13 @@ function App() {
           const filter = state.clinicFilter || 'Semua'
           const clinicMapPlaces = (state.clinics ?? []).filter(
             (place) =>
-              filter === 'Semua' ||
-              (filter === 'Petshop' && place.category === 'Pet shop') ||
-              (filter === 'Grooming' && place.category === 'Grooming') ||
-              (filter === 'Klinik Hewan' &&
-                place.category !== 'Pet shop' &&
-                place.category !== 'Grooming'),
+              isValidPetPlace(place) &&
+              (filter === 'Semua' ||
+                (filter === 'Petshop' && place.category === 'Pet shop') ||
+                (filter === 'Grooming' && place.category === 'Grooming') ||
+                (filter === 'Klinik Hewan' &&
+                  place.category !== 'Pet shop' &&
+                  place.category !== 'Grooming')),
           )
           syncClinicMap(
             currentClinicMap,
