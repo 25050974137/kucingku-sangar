@@ -1,5 +1,10 @@
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']
 const RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504])
+const PET_PLACE_QUERIES = [
+  { query: 'klinik hewan dokter hewan', category: 'Klinik Hewan' },
+  { query: 'petshop pet shop', category: 'Petshop' },
+  { query: 'grooming kucing', category: 'Grooming' },
+]
 
 const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
@@ -48,9 +53,12 @@ function getApiError(status, message) {
   return new Error(`Asisten KucingKu gagal menjawab (HTTP ${status})${message ? `: ${message}` : '.'}`)
 }
 
-async function requestGeminiModel(model, apiKey, requestBody) {
+async function requestGeminiModel(model, apiKey, requestBody, externalSignal) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 20000)
+  const abortRequest = () => controller.abort(externalSignal?.reason)
+  if (externalSignal?.aborted) abortRequest()
+  else externalSignal?.addEventListener('abort', abortRequest, { once: true })
   try {
     return await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -62,12 +70,14 @@ async function requestGeminiModel(model, apiKey, requestBody) {
       },
     )
   } catch (error) {
+    if (externalSignal?.aborted) throw error
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error('Koneksi ke Asisten KucingKu terlalu lama. Periksa jaringan lalu coba lagi.')
     }
     throw new Error('Tidak dapat terhubung ke Asisten KucingKu. Periksa koneksi internet lalu coba lagi.')
   } finally {
     clearTimeout(timeout)
+    externalSignal?.removeEventListener('abort', abortRequest)
   }
 }
 
@@ -136,4 +146,220 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
     throw new Error('Asisten KucingKu belum dapat menyusun jawaban teks biasa. Coba ubah pertanyaan atau ulangi sebentar lagi.')
   }
   return cleanedText
+}
+
+function normalizePetPlaceCategory(value) {
+  const category = String(value ?? '').toLocaleLowerCase('id-ID')
+  if (/groom|salon/.test(category)) return 'Grooming'
+  if (/pet\s*shop|petshop|pet\s*store|pet\s*suppl|pet\s*food/.test(category)) return 'Petshop'
+  if (/klinik|dokter|veter|vet|puskeswan/.test(category)) return 'Klinik Hewan'
+  return null
+}
+
+function parseGroundedPetPlaces(text) {
+  const start = text.indexOf('[')
+  if (start < 0) throw new Error('Gemini Search Grounding tidak mengembalikan array JSON.')
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') inString = false
+      continue
+    }
+    if (character === '"') inString = true
+    else if (character === '[') depth += 1
+    else if (character === ']') {
+      depth -= 1
+      if (!depth) {
+        const parsed = JSON.parse(text.slice(start, index + 1))
+        if (!Array.isArray(parsed)) break
+        return parsed
+          .filter((place) => place && typeof place.name === 'string' && place.name.trim())
+          .map((place) => {
+            const latitude = place.lat === null || place.lat === '' ? NaN : Number(place.lat)
+            const longitude = place.lon === null || place.lon === '' ? NaN : Number(place.lon)
+            const rating = place.rating === null || place.rating === '' ? NaN : Number(place.rating)
+            return {
+              name: place.name.trim(),
+              category: normalizePetPlaceCategory(place.category),
+              address: String(place.address ?? '').trim(),
+              lat: Number.isFinite(latitude) ? latitude : null,
+              lon: Number.isFinite(longitude) ? longitude : null,
+              openingHours: String(place.openingHours ?? '').trim(),
+              rating: Number.isFinite(rating) ? rating : null,
+            }
+          })
+          .filter((place) => place.category && place.address)
+      }
+    }
+  }
+  throw new Error('Gemini Search Grounding mengembalikan JSON tempat yang tidak valid.')
+}
+
+async function searchGooglePlaces({ query, lat, lon, cityName, apiKey, signal }) {
+  const responses = await Promise.allSettled(
+    PET_PLACE_QUERIES.map(async ({ query: term, category }) => {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 12000)
+      const abortRequest = () => controller.abort(signal?.reason)
+      if (signal?.aborted) abortRequest()
+      else signal?.addEventListener('abort', abortRequest, { once: true })
+      try {
+        const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': [
+              'places.id',
+              'places.displayName',
+              'places.formattedAddress',
+              'places.location',
+              'places.rating',
+              'places.regularOpeningHours.weekdayDescriptions',
+              'places.currentOpeningHours.weekdayDescriptions',
+              'places.types',
+            ].join(','),
+          },
+          body: JSON.stringify({
+            textQuery: [term, cityName || query].filter(Boolean).join(' '),
+            languageCode: 'id',
+            regionCode: 'ID',
+            pageSize: 20,
+            locationBias: {
+              circle: {
+                center: { latitude: lat, longitude: lon },
+                radius: 35000,
+              },
+            },
+          }),
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw getApiError(response.status, (await response.json().catch(() => null))?.error?.message)
+        }
+        const payload = await response.json()
+        return (payload.places ?? []).map((place) => ({
+          name: place.displayName?.text ?? '',
+          category,
+          address: place.formattedAddress ?? '',
+          lat: Number.isFinite(Number(place.location?.latitude))
+            ? Number(place.location.latitude)
+            : null,
+          lon: Number.isFinite(Number(place.location?.longitude))
+            ? Number(place.location.longitude)
+            : null,
+          openingHours:
+            place.currentOpeningHours?.weekdayDescriptions?.join(' · ') ||
+            place.regularOpeningHours?.weekdayDescriptions?.join(' · ') ||
+            '',
+          rating:
+            place.rating !== null && place.rating !== undefined &&
+            Number.isFinite(Number(place.rating))
+              ? Number(place.rating)
+              : null,
+          id: place.id ? `google-places/${place.id}` : '',
+        }))
+      } finally {
+        clearTimeout(timeout)
+        signal?.removeEventListener('abort', abortRequest)
+      }
+    }),
+  )
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+  }
+  const fulfilled = responses.filter((result) => result.status === 'fulfilled')
+  const places = fulfilled.flatMap((result) => result.value)
+  if (places.length) return places
+  const failed = responses.find((result) => result.status === 'rejected')
+  if (failed) throw failed.reason
+  return []
+}
+
+async function searchGeminiGroundedPetPlaces({ query, lat, lon, cityName, apiKey, signal }) {
+  const place = cityName || query || `sekitar koordinat ${lat}, ${lon}`
+  const prompt = `Gunakan Google Search Grounding untuk mencari usaha nyata Klinik Hewan/Dokter Hewan, Petshop, dan Grooming di Indonesia dalam radius sekitar 35 km dari lokasi: ${place} (latitude ${lat}, longitude ${lon}). Cari beberapa hasil per kategori, utamakan alamat dan nama yang dapat diverifikasi. Jangan mengarang tempat, koordinat, rating, atau jam buka; gunakan null untuk data yang tidak ditemukan. Balas hanya array JSON valid, tanpa markdown, dengan setiap item berbentuk {"name":"...","category":"Klinik Hewan|Petshop|Grooming","address":"...","lat":null,"lon":null,"openingHours":"","rating":null}.`
+  let lastError
+  for (const model of GEMINI_MODELS) {
+    const response = await requestGeminiModel(model, apiKey, {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 4500 },
+    }, signal)
+    let payload
+    try {
+      payload = await response.json()
+    } catch {
+      lastError = new Error('Gemini Search Grounding mengembalikan respons yang tidak dapat dibaca.')
+      if (response.ok) continue
+      throw lastError
+    }
+    if (!response.ok) {
+      lastError = getApiError(response.status, payload?.error?.message)
+      if (response.status === 400 || RETRYABLE_STATUSES.has(response.status)) continue
+      throw lastError
+    }
+    const candidate = payload?.candidates?.[0]
+    const text = candidate?.content?.parts
+      ?.map((part) => part.text)
+      .filter((part) => typeof part === 'string')
+      .join('')
+      .trim()
+    if (!candidate?.groundingMetadata?.groundingChunks?.length) {
+      lastError = new Error('Gemini tidak mengembalikan sumber Google Search yang dapat diverifikasi.')
+      continue
+    }
+    try {
+      return parseGroundedPetPlaces(text ?? '')
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError ?? new Error('Pencarian direktori hewan berbasis Google Search tidak tersedia.')
+}
+
+export async function searchPetPlacesRealTime({ query = '', lat, lon, cityName = '', signal }) {
+  const latitude = lat === null || lat === '' ? NaN : Number(lat)
+  const longitude = lon === null || lon === '' ? NaN : Number(lon)
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Koordinat pencarian direktori tempat hewan tidak valid.')
+  }
+  const placesApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+  if (placesApiKey) {
+    try {
+      const places = await searchGooglePlaces({
+        query,
+        lat: latitude,
+        lon: longitude,
+        cityName,
+        apiKey: placesApiKey,
+        signal,
+      })
+      if (places.length) return places
+    } catch (error) {
+      if (signal?.aborted) throw error
+      console.warn('Google Places tidak tersedia; mencoba Gemini Search Grounding.', error)
+    }
+  }
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY
+  if (!apiKey) {
+    throw new Error(
+      placesApiKey
+        ? 'Google Places tidak mengembalikan hasil dan VITE_GEMINI_API_KEY tidak tersedia untuk pencarian alternatif.'
+        : 'Pencarian Google Search memerlukan VITE_GEMINI_API_KEY atau VITE_GOOGLE_MAPS_API_KEY.',
+    )
+  }
+  return searchGeminiGroundedPetPlaces({
+    query,
+    lat: latitude,
+    lon: longitude,
+    cityName,
+    apiKey,
+    signal,
+  })
 }

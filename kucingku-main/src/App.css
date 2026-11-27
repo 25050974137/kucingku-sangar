@@ -602,6 +602,28 @@ body.native-app #ph {
   flex-wrap: wrap;
 }
 
+#prototype-root .clinic-place-meta {
+  margin: -4px 0 6px;
+  color: #a16207;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#prototype-root .clinic-opening-hours {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#prototype-root .clinic-rating {
+  white-space: nowrap;
+}
+
 #prototype-root .clinic-card .btn {
   min-width: 0;
   margin: 4px 0 0;

@@ -25,7 +25,11 @@ import {
   sendDirectMessage,
   updateProfile,
 } from './services/supabase'
-import { cleanAiResponse, generateGeminiText } from './services/gemini'
+import {
+  cleanAiResponse,
+  generateGeminiText,
+  searchPetPlacesRealTime,
+} from './services/gemini'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
@@ -201,6 +205,9 @@ function classifyAndValidatePlace(item) {
   const name = String(place.name ?? '').trim()
   const nameCategory =
     petPlaceNamePatterns.find(({ pattern }) => pattern.test(name))?.category ?? null
+  const explicitCategory =
+    petPlaceNamePatterns.find(({ pattern }) => pattern.test(String(place.category ?? '')))?.category ??
+    null
   const placeTypes = [
     place.osm_value,
     place.type,
@@ -213,6 +220,7 @@ function classifyAndValidatePlace(item) {
   if (
     !explicitVeterinary &&
     !nameCategory &&
+    !explicitCategory &&
     (placeTypes.includes('clinic') ||
       placeTypes.includes('hospital') ||
       amenity === 'clinic' ||
@@ -224,7 +232,7 @@ function classifyAndValidatePlace(item) {
   if (shop === 'pet_grooming' || craft === 'pet_grooming') return 'Grooming'
   if (shop === 'pet' || shop === 'pet_food') return 'Pet shop'
 
-  return nameCategory
+  return nameCategory ?? explicitCategory
 }
 
 function isValidPetPlace(item) {
@@ -720,7 +728,8 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
     const name = document.createElement('strong')
     name.textContent = place.name
     const details = document.createElement('div')
-    details.textContent = `${place.category} · ${place.distanceKm.toFixed(1)} km · ${clinicOpeningStatus(place.openingHours)}`
+    const ratingText = Number.isFinite(place.rating) ? ` · ★ ${place.rating.toFixed(1)}` : ''
+    details.textContent = `${place.category} · ${place.distanceKm.toFixed(1)} km${ratingText}`
     const hours = document.createElement('div')
     hours.textContent = place.openingHours || 'Jam buka tidak tercantum'
     popup.append(name, details, hours)
@@ -2664,6 +2673,7 @@ function App() {
               ...preferred,
               phone: preferred.phone || other.phone,
               openingHours: preferred.openingHours || other.openingHours,
+              rating: preferred.rating ?? other.rating,
               address:
                 preferred.address && !preferred.address.startsWith('Alamat tidak')
                   ? preferred.address
@@ -2734,6 +2744,82 @@ function App() {
                   ['Klinik', 'Pet shop', 'Grooming'],
                   controller.signal,
                 ),
+            },
+            {
+              name: 'Google Places / Gemini Search',
+              fetch: async () => {
+                const directoryPlaces = await searchPetPlacesRealTime({
+                  query: state.clinicQuery.trim() || locationQuery,
+                  lat: center.latitude,
+                  lon: center.longitude,
+                  cityName: locationQuery,
+                  signal: controller.signal,
+                })
+                const resolvedPlaces = await Promise.allSettled(
+                  directoryPlaces.map(async (place, index) => {
+                    const category = classifyAndValidatePlace({
+                      name: place.name,
+                      category: place.category,
+                    })
+                    if (!category) return null
+                    let latitude =
+                      place.lat === null || place.lat === '' ? NaN : Number(place.lat)
+                    let longitude =
+                      place.lon === null || place.lon === '' ? NaN : Number(place.lon)
+                    if (
+                      !Number.isFinite(latitude) ||
+                      !Number.isFinite(longitude) ||
+                      !isIndonesiaCoordinate(latitude, longitude)
+                    ) {
+                      const location = await geocodeClinicQuery(
+                        [place.name, place.address, locationQuery].filter(Boolean).join(', '),
+                        controller.signal,
+                      )
+                      latitude = Number(location.latitude)
+                      longitude = Number(location.longitude)
+                    }
+                    if (!isIndonesiaCoordinate(latitude, longitude)) return null
+                    const distanceKm =
+                      distanceMeters(center, { latitude, longitude }) / 1000
+                    if (distanceKm > clinicPhotonRadiusKm) return null
+                    const rating =
+                      place.rating === null || place.rating === ''
+                        ? null
+                        : Number(place.rating)
+                    return {
+                      id:
+                        place.id ||
+                        `directory/${index}/${latitude.toFixed(5)}/${longitude.toFixed(5)}`,
+                      category,
+                      name: place.name,
+                      address: place.address || 'Alamat tidak dicantumkan',
+                      phone: '',
+                      openingHours: place.openingHours || '',
+                      openingStatus: clinicOpeningStatus(place.openingHours || ''),
+                      rating: Number.isFinite(rating) ? rating : null,
+                      latitude,
+                      longitude,
+                      distanceKm,
+                    }
+                  }),
+                )
+                if (controller.signal.aborted) {
+                  throw controller.signal.reason ?? new DOMException('Aborted', 'AbortError')
+                }
+                const failedGeocodes = resolvedPlaces.filter(
+                  (result) => result.status === 'rejected',
+                )
+                if (failedGeocodes.length) {
+                  console.warn(
+                    `${failedGeocodes.length} hasil direktori tidak dapat di-geocode.`,
+                    failedGeocodes[0].reason,
+                  )
+                }
+                return resolvedPlaces
+                  .filter((result) => result.status === 'fulfilled')
+                  .map((result) => result.value)
+                  .filter(Boolean)
+              },
             },
           ]
           const outcomes = await Promise.allSettled(
@@ -3350,7 +3436,13 @@ function App() {
                   : place.category === 'Darurat'
                     ? 'emergency'
                     : 'veterinary'
-            return `<article class="card clinic-card" data-clinic-id="${clinicEscape(place.id)}" tabindex="0" aria-label="Rute ke ${clinicEscape(place.name)}" onclick="clinicRoute(this.dataset.clinicId)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();clinicRoute(this.dataset.clinicId)}"><div class="r sb"><span class="tag clinic-category-badge ${badgeClass}">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${Number(place.distanceKm || 0).toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3><div class="m">${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</div><div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicRoute(this.dataset.clinicId)">Rute di Peta</button></div></article>`
+            const rating = Number.isFinite(place.rating)
+              ? `<span class="clinic-rating">★ ${place.rating.toFixed(1)}</span>`
+              : ''
+            const openingHours = place.openingHours
+              ? `<div class="clinic-opening-hours">Jam buka: ${clinicEscape(place.openingHours)}</div>`
+              : ''
+            return `<article class="card clinic-card" data-clinic-id="${clinicEscape(place.id)}" tabindex="0" aria-label="Rute ke ${clinicEscape(place.name)}" onclick="clinicRoute(this.dataset.clinicId)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();clinicRoute(this.dataset.clinicId)}"><div class="r sb"><span class="tag clinic-category-badge ${badgeClass}">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${Number(place.distanceKm || 0).toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3>${rating ? `<div class="clinic-place-meta">${rating}</div>` : ''}<div class="m">${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</div>${openingHours}<div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicRoute(this.dataset.clinicId)">Rute di Peta</button></div></article>`
           })
           .join('')
         const route = state.clinicRoute
