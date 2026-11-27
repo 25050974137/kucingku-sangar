@@ -186,28 +186,8 @@ function clinicMarkerColor(category) {
 const petPlaceNamePatterns = [
   { category: 'Klinik', pattern: /\b(klinik\s*hewan|dokter\s*hewan|drh\.?|vet|veterinary|veteriner|puskeswan|rumah\s*sakit\s*hewan|rsh|praktek\s*dokter\s*hewan)\b/i },
   { category: 'Grooming', pattern: /\b(grooming|pet\s*grooming|cat\s*grooming|salon\s*(kucing|hewan|anjing)|mandi\s*kucing|cat\s*wash|dog\s*wash)\b/i },
-  { category: 'Pet shop', pattern: /\b(pet\s*shop|petshop|pet\s*store|pet\s*mart|pet\s*care|pet\s*house|cat\s*shop|cat\s*house|cat\s*hotel|penitipan\s*(kucing|hewan)|pakan\s*(kucing|hewan)|kebutuhan\s*(kucing|hewan))\b/i },
+  { category: 'Pet shop', pattern: /\b(pet\s*shop|petshop|pet\s*store|pet\s*mart|pet\s*care|pet\s*house|cat\s*care|cat\s*shop|cat\s*house|cat\s*hotel|penitipan\s*(kucing|hewan)|pakan\s*(kucing|hewan)|kebutuhan\s*(kucing|hewan))\b/i },
 ]
-const nonPetPlaceTypes = new Set([
-  'city',
-  'town',
-  'village',
-  'suburb',
-  'hamlet',
-  'county',
-  'state',
-  'administrative',
-  'residential',
-  'road',
-  'highway',
-  'house',
-  'school',
-  'mosque',
-  'restaurant',
-  'cafe',
-  'bank',
-  'pharmacy',
-])
 
 function classifyAndValidatePlace(item) {
   const place = { ...(item?.tags ?? {}), ...(item ?? {}) }
@@ -230,7 +210,6 @@ function classifyAndValidatePlace(item) {
     .map((value) => String(value ?? '').toLocaleLowerCase('id-ID'))
     .filter(Boolean)
 
-  if (placeTypes.some((type) => nonPetPlaceTypes.has(type))) return null
   if (
     !explicitVeterinary &&
     !nameCategory &&
@@ -1833,8 +1812,8 @@ function App() {
           signal.removeEventListener('abort', abortRequest)
         }
       }
-      const clinicSearchRadiusKm = 25
-      const clinicPhotonRadiusKm = 30
+      const clinicSearchRadiusKm = 30
+      const clinicPhotonRadiusKm = 35
       const indonesiaBounds = {
         minLatitude: -11.5,
         maxLatitude: 6.5,
@@ -1970,6 +1949,21 @@ function App() {
           latitude: -7.1167,
           longitude: 112.4167,
           label: 'Lamongan, Jawa Timur, Indonesia',
+        },
+        'kabupaten lamongan': {
+          latitude: -7.1167,
+          longitude: 112.4167,
+          label: 'Lamongan, Jawa Timur, Indonesia',
+        },
+        tuban: {
+          latitude: -6.895,
+          longitude: 112.0646,
+          label: 'Tuban, Jawa Timur, Indonesia',
+        },
+        bojonegoro: {
+          latitude: -7.1502,
+          longitude: 111.8817,
+          label: 'Bojonegoro, Jawa Timur, Indonesia',
         },
       }
       const getClinicLocationPreset = (query) => {
@@ -2384,10 +2378,10 @@ function App() {
       const clinicOverpassQuery = (center) => {
         const latitude = center.latitude.toFixed(6)
         const longitude = center.longitude.toFixed(6)
-        const namePattern =
-          'klinik[ ]*hewan|dokter[ ]*hewan|drh\\.?|vet|veterinary|veteriner|puskeswan|rumah[ ]*sakit[ ]*hewan|rsh|praktek[ ]*dokter[ ]*hewan|grooming|pet[ ]*grooming|cat[ ]*grooming|salon[ ]*(kucing|hewan|anjing)|mandi[ ]*kucing|cat[ ]*wash|dog[ ]*wash|pet[ ]*shop|petshop|pet[ ]*store|pet[ ]*mart|pet[ ]*care|pet[ ]*house|cat[ ]*shop|cat[ ]*house|cat[ ]*hotel|penitipan[ ]*(kucing|hewan)|pakan[ ]*(kucing|hewan)|kebutuhan[ ]*(kucing|hewan)'
         const radiusMeters = clinicSearchRadiusKm * 1000
-        return `[out:json][timeout:12];(nwr["amenity"~"^(veterinary|animal_boarding|animal_shelter)$",i](around:${radiusMeters},${latitude},${longitude});nwr["healthcare"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"^(pet|pet_grooming|pet_food)$",i](around:${radiusMeters},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 80;`
+        const namePattern =
+          '(pet|klinik\\s*hewan|dokter\\s*hewan|drh|vet|puskeswan|grooming|kucing|cat)'
+        return `[out:json][timeout:12];(nwr["amenity"~"veterinary|animal_boarding|animal_shelter",i](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"pet|pet_grooming|pet_food",i](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 100;`
       }
       const parsePhotonPlaces = (features, center) => {
         const places = []
@@ -2446,11 +2440,12 @@ function App() {
       }
       const fetchPhotonPlaces = async (center, signal) => {
         const searches = [
+          'petshop',
+          'pet shop',
           'klinik hewan',
           'dokter hewan',
-          'petshop',
-          'pakan kucing',
-          'grooming kucing',
+          'grooming',
+          'kucing',
         ]
         const results = await Promise.allSettled(
           searches.map(async (query) => {
@@ -2460,21 +2455,10 @@ function App() {
             const timeout = window.setTimeout(abortRequest, 7000)
             try {
               const url = new URL('https://photon.komoot.io/api/')
-              url.searchParams.set(
-                'q',
-                [
-                  query,
-                  state.clinicLocationSource === 'manual'
-                    ? activeLocationCity || activeLocationLabel
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' '),
-              )
+              url.searchParams.set('q', query)
               url.searchParams.set('lat', String(center.latitude))
               url.searchParams.set('lon', String(center.longitude))
-              url.searchParams.set('limit', '50')
-              addPhotonIndonesiaBounds(url)
+              url.searchParams.set('limit', '25')
               const response = await fetch(url, { signal: requestController.signal })
               if (!response.ok) throw new Error(`Photon merespons HTTP ${response.status}.`)
               const data = await readServiceJson(response, 'Photon')
