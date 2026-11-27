@@ -1779,6 +1779,7 @@ function App() {
       let clinicViewActive = false
       let clinicPlaces = []
       let activeLocationLabel = ''
+      let activeLocationCity = ''
       let clinicCache = null
       let lastClinicFetchCenter = null
       let lastClinicFetchSource = ''
@@ -1832,8 +1833,8 @@ function App() {
           signal.removeEventListener('abort', abortRequest)
         }
       }
-      const clinicSearchRadiusKm = 15
-      const clinicPhotonRadiusKm = 25
+      const clinicSearchRadiusKm = 25
+      const clinicPhotonRadiusKm = 30
       const indonesiaBounds = {
         minLatitude: -11.5,
         maxLatitude: 6.5,
@@ -1945,6 +1946,31 @@ function App() {
           longitude: 112.2331,
           label: 'Jombang, Jawa Timur, Indonesia',
         },
+        madiun: {
+          latitude: -7.6298,
+          longitude: 111.5137,
+          label: 'Kota Madiun, Jawa Timur, Indonesia',
+        },
+        pasuruan: {
+          latitude: -7.6453,
+          longitude: 112.9075,
+          label: 'Kota Pasuruan, Jawa Timur, Indonesia',
+        },
+        probolinggo: {
+          latitude: -7.7764,
+          longitude: 113.2037,
+          label: 'Kota Probolinggo, Jawa Timur, Indonesia',
+        },
+        gresik: {
+          latitude: -7.1568,
+          longitude: 112.6555,
+          label: 'Gresik, Jawa Timur, Indonesia',
+        },
+        lamongan: {
+          latitude: -7.1167,
+          longitude: 112.4167,
+          label: 'Lamongan, Jawa Timur, Indonesia',
+        },
       }
       const getClinicLocationPreset = (query) => {
         const key = String(query ?? '')
@@ -1978,6 +2004,19 @@ function App() {
         ]
           .filter((part, index, parts) => part && parts.indexOf(part) === index)
           .join(', ') || fallback
+      const clinicCityName = (properties, fallback) =>
+        String(
+          properties.city ||
+            properties.town ||
+            properties.municipality ||
+            properties.county ||
+            properties.locality ||
+            properties.name ||
+            fallback,
+        )
+          .replace(/^Kota\s+/i, '')
+          .split(',')[0]
+          .trim()
       const fetchClinicSuggestions = async (query, signal) => {
         const preset = getClinicLocationPreset(query)
         if (preset) {
@@ -2014,6 +2053,7 @@ function App() {
                   ? `${properties.osm_type ?? 'osm'}/${properties.osm_id}`
                   : `photon/${index}/${latitude}/${longitude}`,
                 label: clinicSuggestionLabel(properties, normalizedQuery),
+                cityName: clinicCityName(properties, query),
                 detail: [properties.type, properties.city, properties.state]
                   .filter(Boolean)
                   .join(' · '),
@@ -2066,6 +2106,7 @@ function App() {
                   ? `${result.osm_type ?? 'osm'}/${result.osm_id}`
                   : `nominatim/${index}/${latitude}/${longitude}`,
                 label: result.display_name || result.name || query,
+                cityName: clinicCityName(result.address ?? {}, query),
                 detail: [result.type, result.class].filter(Boolean).join(' · '),
                 latitude,
                 longitude,
@@ -2124,6 +2165,7 @@ function App() {
               latitude,
               longitude,
               label: clinicSuggestionLabel(feature.properties ?? {}, normalizedQuery),
+              cityName: clinicCityName(feature.properties ?? {}, query),
             }
           }
           photonError = new Error('Lokasi tidak ditemukan di Photon.')
@@ -2162,6 +2204,7 @@ function App() {
               latitude: Number(result.lat),
               longitude: Number(result.lon),
               label: result.display_name || result.name || query,
+              cityName: clinicCityName(result.address ?? {}, query),
             }
           }
           throw new Error('Lokasi tidak ditemukan di Nominatim.')
@@ -2278,6 +2321,7 @@ function App() {
         const endpoints = [
           'https://overpass-api.de/api/interpreter',
           'https://overpass.kumi.systems/api/interpreter',
+          'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
         ]
         const requestControllers = []
         const failures = []
@@ -2288,7 +2332,7 @@ function App() {
           const abortRequest = () => requestController.abort()
           signal.addEventListener('abort', abortRequest, { once: true })
           return (async () => {
-            const timeout = window.setTimeout(abortRequest, 10000)
+            const timeout = window.setTimeout(abortRequest, 14000)
             try {
               const response = await fetch(endpoint, {
                 method: 'POST',
@@ -2343,7 +2387,7 @@ function App() {
         const namePattern =
           'klinik[ ]*hewan|dokter[ ]*hewan|drh\\.?|vet|veterinary|veteriner|puskeswan|rumah[ ]*sakit[ ]*hewan|rsh|praktek[ ]*dokter[ ]*hewan|grooming|pet[ ]*grooming|cat[ ]*grooming|salon[ ]*(kucing|hewan|anjing)|mandi[ ]*kucing|cat[ ]*wash|dog[ ]*wash|pet[ ]*shop|petshop|pet[ ]*store|pet[ ]*mart|pet[ ]*care|pet[ ]*house|cat[ ]*shop|cat[ ]*house|cat[ ]*hotel|penitipan[ ]*(kucing|hewan)|pakan[ ]*(kucing|hewan)|kebutuhan[ ]*(kucing|hewan)'
         const radiusMeters = clinicSearchRadiusKm * 1000
-        return `[out:json][timeout:10];(nwr["amenity"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["healthcare"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"^(pet|pet_grooming|pet_food)$",i](around:${radiusMeters},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radiusMeters},${latitude},${longitude});nwr["amenity"="animal_boarding"](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 50;`
+        return `[out:json][timeout:12];(nwr["amenity"~"^(veterinary|animal_boarding|animal_shelter)$",i](around:${radiusMeters},${latitude},${longitude});nwr["healthcare"="veterinary"](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"^(pet|pet_grooming|pet_food)$",i](around:${radiusMeters},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 80;`
       }
       const parsePhotonPlaces = (features, center) => {
         const places = []
@@ -2405,6 +2449,7 @@ function App() {
           'klinik hewan',
           'dokter hewan',
           'petshop',
+          'pakan kucing',
           'grooming kucing',
         ]
         const results = await Promise.allSettled(
@@ -2419,7 +2464,9 @@ function App() {
                 'q',
                 [
                   query,
-                  state.clinicLocationSource === 'manual' ? activeLocationLabel : '',
+                  state.clinicLocationSource === 'manual'
+                    ? activeLocationCity || activeLocationLabel
+                    : '',
                 ]
                   .filter(Boolean)
                   .join(' '),
@@ -2593,6 +2640,22 @@ function App() {
       }
       const mergeClinicPlaces = (groups) => {
         const merged = []
+        const normalizeName = (name) =>
+          String(name ?? '')
+            .toLocaleLowerCase('id-ID')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]/g, '')
+        const similarNames = (first, second) => {
+          const a = normalizeName(first)
+          const b = normalizeName(second)
+          if (!a || !b) return false
+          if (a === b || a.includes(b) || b.includes(a)) return true
+          const firstTokens = new Set(String(first).toLocaleLowerCase('id-ID').match(/[a-z0-9]+/g) ?? [])
+          const secondTokens = new Set(String(second).toLocaleLowerCase('id-ID').match(/[a-z0-9]+/g) ?? [])
+          const overlap = [...firstTokens].filter((token) => secondTokens.has(token)).length
+          return overlap > 0 && overlap / Math.max(firstTokens.size, secondTokens.size) >= 0.8
+        }
         const score = (place) =>
           (place.name.includes(' · ') ? 0 : 3) +
           Math.min(place.name.length, 80) / 80 +
@@ -2603,7 +2666,7 @@ function App() {
           for (const place of places) {
             const duplicateIndex = merged.findIndex((candidate) => {
               const distance = distanceMeters(candidate, place)
-              return distance < 60
+              return distance < 50 || (distance < 1000 && similarNames(candidate.name, place.name))
             })
             if (duplicateIndex < 0) {
               merged.push(place)
@@ -2626,6 +2689,12 @@ function App() {
         }
         return merged
       }
+      const mergeLiveAndCuratedPlaces = (liveGroups, center) => {
+        const livePlaces = mergeClinicPlaces(liveGroups)
+        return livePlaces.length < 5
+          ? mergeClinicPlaces([...liveGroups, curatedClinicsAt(center)])
+          : livePlaces
+      }
       const loadClinicsAt = async (center, source = 'gps') => {
         clinicRequestController?.abort()
         const controller = new AbortController()
@@ -2641,7 +2710,7 @@ function App() {
           window.R()
           return
         }
-        clinicPlaces = curatedClinicsAt(center)
+        clinicPlaces = []
         sortClinicsFrom(center)
         state.clinicLoading = true
         state.clinicLocating = false
@@ -2650,7 +2719,7 @@ function App() {
         state.clinicErrorStage = ''
         const locationQuery =
           source === 'manual'
-            ? activeLocationLabel || state.clinicQuery.trim()
+            ? activeLocationCity || activeLocationLabel || state.clinicQuery.trim()
             : ''
         window.R()
         try {
@@ -2691,10 +2760,10 @@ function App() {
                   return { success: false, places: [] }
                 }
                 sourceResults.set(sourceTask.name, places)
-                clinicPlaces = mergeClinicPlaces([
-                  ...sourceResults.values(),
-                  curatedClinicsAt(center),
-                ])
+                clinicPlaces = mergeLiveAndCuratedPlaces(
+                  [...sourceResults.values()],
+                  center,
+                )
                 sortClinicsFrom(center)
                 if (clinicPlaces.length) {
                   state.clinicsLoaded = true
@@ -2718,10 +2787,10 @@ function App() {
               outcome.status === 'fulfilled' &&
               outcome.value.success,
           ).length
-          clinicPlaces = mergeClinicPlaces([
-            ...sourceResults.values(),
-            curatedClinicsAt(center),
-          ])
+          clinicPlaces = mergeLiveAndCuratedPlaces(
+            [...sourceResults.values()],
+            center,
+          )
           const activeCenter = center
           state.clinicCenter = activeCenter
           state.clinicSearchCenter = activeCenter
@@ -2780,7 +2849,12 @@ function App() {
           state.clinicSearchCenter = center
         }
       }
-      const selectClinicSearchLocation = (center, query, locationLabel = query) => {
+      const selectClinicSearchLocation = (
+        center,
+        query,
+        locationLabel = query,
+        cityName = query,
+      ) => {
         clinicLocationRequestId += 1
         clinicMapUserMoved = false
         clinicMapSelectedPlaceId = null
@@ -2789,7 +2863,13 @@ function App() {
         clinicRouteController = undefined
         state.clinicRoute = null
         state.clinicQuery = query
+        state.clinicFilter = 'Semua'
         activeLocationLabel = locationLabel
+        activeLocationCity =
+          String(cityName || query)
+            .replace(/^Kota\s+/i, '')
+            .split(',')[0]
+            .trim() || query
         state.clinicSuggestions = []
         state.clinicSuggestionsLoading = false
         state.clinicSuggestionError = ''
@@ -3115,6 +3195,7 @@ function App() {
           { latitude: suggestion.latitude, longitude: suggestion.longitude },
           suggestion.label,
           suggestion.label,
+          suggestion.cityName || state.clinicQuery,
         )
       }
       window.clinicUseLocation = () => {
@@ -3149,6 +3230,8 @@ function App() {
           window.clinicQueryChanged('')
           return
         }
+        state.clinicQuery = query
+        state.clinicFilter = 'Semua'
         clinicLocationRequestId += 1
         const preset = getClinicLocationPreset(query)
         if (preset) {
@@ -3160,6 +3243,7 @@ function App() {
             { latitude: preset.latitude, longitude: preset.longitude },
             query,
             preset.label,
+            clinicCityName({}, preset.label),
           )
           return
         }
@@ -3203,7 +3287,12 @@ function App() {
           if (requestId !== clinicRequestId) return
           const center = await geocodeClinicQuery(query, controller.signal)
           if (requestId !== clinicRequestId) return
-          selectClinicSearchLocation(center, query, center.label || query)
+          selectClinicSearchLocation(
+            center,
+            query,
+            center.label || query,
+            center.cityName || query,
+          )
         } catch (error) {
           if (error.name === 'AbortError' || requestId !== clinicRequestId) return
           console.warn('Pencarian lokasi Klinik tidak berhasil.', error)
@@ -3255,6 +3344,13 @@ function App() {
               : 'Klinik Hewan'
         const filter = state.clinicFilter || 'Semua'
         const query = String(state.clinicQuery || '').trim()
+        const allPlaces = (state.clinics ?? []).filter(isValidPetPlace)
+        const categoryCounts = {
+          Semua: allPlaces.length,
+          'Klinik Hewan': allPlaces.filter((place) => categoryFor(place) === 'Klinik Hewan').length,
+          Petshop: allPlaces.filter((place) => categoryFor(place) === 'Petshop').length,
+          Grooming: allPlaces.filter((place) => categoryFor(place) === 'Grooming').length,
+        }
         const places = (state.clinics ?? []).filter(
           (place) =>
             isValidPetPlace(place) &&
@@ -3305,7 +3401,7 @@ function App() {
         const filterButtons = categories
           .map(
             (category) =>
-              `<button class="btn s ${filter === category ? '' : 'o'}" aria-pressed="${filter === category}" onclick="clinicSetFilter('${category}')">${category}</button>`,
+              `<button class="btn s clinic-filter-chip ${filter === category ? '' : 'o'}" aria-pressed="${filter === category}" onclick="clinicSetFilter('${category}')"><span>${category}</span><span class="clinic-filter-count">${categoryCounts[category]}</span></button>`,
           )
           .join('')
         const suggestions = (state.clinicSuggestions ?? [])

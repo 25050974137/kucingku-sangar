@@ -465,6 +465,25 @@ body.native-app #ph {
   margin-bottom: 10px;
 }
 
+.clinic-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clinic-filter-count {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .clinic-loading {
   display: flex;
   align-items: center;
