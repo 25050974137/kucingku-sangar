@@ -439,6 +439,12 @@ body.native-app #ph {
   cursor: pointer;
 }
 
+.clinic-suggestion.clinic-suggestion-city {
+  border-left: 3px solid #2563eb;
+  background: #f8fbff;
+  padding-left: 10px;
+}
+
 .clinic-suggestion:last-child {
   border-bottom: 0;
 }

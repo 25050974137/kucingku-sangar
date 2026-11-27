@@ -156,48 +156,34 @@ function normalizePetPlaceCategory(value) {
   return null
 }
 
-function parseGroundedPetPlaces(text) {
-  const start = text.indexOf('[')
-  if (start < 0) throw new Error('Gemini Search Grounding tidak mengembalikan array JSON.')
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let index = start; index < text.length; index += 1) {
-    const character = text[index]
-    if (inString) {
-      if (escaped) escaped = false
-      else if (character === '\\') escaped = true
-      else if (character === '"') inString = false
-      continue
-    }
-    if (character === '"') inString = true
-    else if (character === '[') depth += 1
-    else if (character === ']') {
-      depth -= 1
-      if (!depth) {
-        const parsed = JSON.parse(text.slice(start, index + 1))
-        if (!Array.isArray(parsed)) break
-        return parsed
-          .filter((place) => place && typeof place.name === 'string' && place.name.trim())
-          .map((place) => {
-            const latitude = place.lat === null || place.lat === '' ? NaN : Number(place.lat)
-            const longitude = place.lon === null || place.lon === '' ? NaN : Number(place.lon)
-            const rating = place.rating === null || place.rating === '' ? NaN : Number(place.rating)
-            return {
-              name: place.name.trim(),
-              category: normalizePetPlaceCategory(place.category),
-              address: String(place.address ?? '').trim(),
-              lat: Number.isFinite(latitude) ? latitude : null,
-              lon: Number.isFinite(longitude) ? longitude : null,
-              openingHours: String(place.openingHours ?? '').trim(),
-              rating: Number.isFinite(rating) ? rating : null,
-            }
-          })
-          .filter((place) => place.category && place.address)
-      }
-    }
+function parsePetDirectoryJson(text) {
+  let payload
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw new Error('Gemini mengembalikan direktori tempat dengan JSON yang tidak valid.')
   }
-  throw new Error('Gemini Search Grounding mengembalikan JSON tempat yang tidak valid.')
+  const places = Array.isArray(payload) ? payload : payload?.places
+  if (!Array.isArray(places)) {
+    throw new Error('Gemini tidak mengembalikan daftar tempat dalam format array.')
+  }
+  return places
+    .filter((place) => place && typeof place.name === 'string' && place.name.trim())
+    .map((place) => {
+      const latitude = place.lat === null || place.lat === '' ? NaN : Number(place.lat)
+      const longitude = place.lon === null || place.lon === '' ? NaN : Number(place.lon)
+      const rating = place.rating === null || place.rating === '' ? NaN : Number(place.rating)
+      return {
+        name: place.name.trim(),
+        category: normalizePetPlaceCategory(place.category),
+        address: String(place.address ?? '').trim(),
+        lat: Number.isFinite(latitude) ? latitude : null,
+        lon: Number.isFinite(longitude) ? longitude : null,
+        hours: String(place.hours ?? place.openingHours ?? '').trim(),
+        rating: Number.isFinite(rating) ? rating : null,
+      }
+    })
+    .filter((place) => place.category)
 }
 
 async function searchGooglePlaces({ query, lat, lon, cityName, apiKey, signal }) {
@@ -281,46 +267,67 @@ async function searchGooglePlaces({ query, lat, lon, cityName, apiKey, signal })
   return []
 }
 
-async function searchGeminiGroundedPetPlaces({ query, lat, lon, cityName, apiKey, signal }) {
-  const place = cityName || query || `sekitar koordinat ${lat}, ${lon}`
-  const prompt = `Gunakan Google Search Grounding untuk mencari usaha nyata Klinik Hewan/Dokter Hewan, Petshop, dan Grooming di Indonesia dalam radius sekitar 35 km dari lokasi: ${place} (latitude ${lat}, longitude ${lon}). Cari beberapa hasil per kategori, utamakan alamat dan nama yang dapat diverifikasi. Jangan mengarang tempat, koordinat, rating, atau jam buka; gunakan null untuk data yang tidak ditemukan. Balas hanya array JSON valid, tanpa markdown, dengan setiap item berbentuk {"name":"...","category":"Klinik Hewan|Petshop|Grooming","address":"...","lat":null,"lon":null,"openingHours":"","rating":null}.`
+export async function fetchPetDirectoryByCity(cityName, lat, lon, signal) {
+  const latitude = lat === null || lat === '' ? NaN : Number(lat)
+  const longitude = lon === null || lon === '' ? NaN : Number(lon)
+  const city = String(cityName ?? '').trim()
+  if (!city || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Nama kota dan koordinat diperlukan untuk mencari direktori tempat hewan.')
+  }
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY
+  if (!apiKey) {
+    throw new Error('Pencarian direktori memerlukan VITE_GEMINI_API_KEY.')
+  }
+  const prompt = `Gunakan Google Search untuk memverifikasi usaha yang benar-benar ada di sekitar ${city}, Indonesia (pusat pencarian ${latitude}, ${longitude}; radius maksimal 35 km). Cari 8 sampai 12 tempat jika tersedia, mencakup Klinik Hewan/Dokter Hewan, Petshop, dan Grooming. Jangan mengarang nama, alamat, koordinat, maupun jam buka dan jangan mengisi tempat fiktif untuk mencapai jumlah tertentu. Hanya sertakan tempat yang didukung sumber pencarian; bila koordinat atau jam buka tidak dapat diverifikasi, isi null atau string kosong. Kembalikan hanya JSON array dengan skema {"name":"nama tempat","category":"Klinik Hewan|Petshop|Grooming","address":"alamat","lat":null,"lon":null,"hours":""}.`
   let lastError
-  for (const model of GEMINI_MODELS) {
-    const response = await requestGeminiModel(model, apiKey, {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 4500 },
-    }, signal)
-    let payload
+  for (const model of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
     try {
-      payload = await response.json()
-    } catch {
-      lastError = new Error('Gemini Search Grounding mengembalikan respons yang tidak dapat dibaca.')
-      if (response.ok) continue
-      throw lastError
-    }
-    if (!response.ok) {
-      lastError = getApiError(response.status, payload?.error?.message)
-      if (response.status === 400 || RETRYABLE_STATUSES.has(response.status)) continue
-      throw lastError
-    }
-    const candidate = payload?.candidates?.[0]
-    const text = candidate?.content?.parts
-      ?.map((part) => part.text)
-      .filter((part) => typeof part === 'string')
-      .join('')
-      .trim()
-    if (!candidate?.groundingMetadata?.groundingChunks?.length) {
-      lastError = new Error('Gemini tidak mengembalikan sumber Google Search yang dapat diverifikasi.')
-      continue
-    }
-    try {
-      return parseGroundedPetPlaces(text ?? '')
+      const response = await requestGeminiModel(model, apiKey, {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+          maxOutputTokens: 4500,
+        },
+      }, signal)
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        lastError = new Error('Gemini Search tidak mengembalikan respons JSON yang dapat dibaca.')
+        continue
+      }
+      if (!response.ok) {
+        lastError = getApiError(response.status, payload?.error?.message)
+        if (response.status === 401 || response.status === 403) throw lastError
+        continue
+      }
+      const candidate = payload?.candidates?.[0]
+      if (!candidate?.groundingMetadata?.groundingChunks?.length) {
+        lastError = new Error('Gemini tidak mengembalikan sumber Google Search yang dapat diverifikasi.')
+        continue
+      }
+      const text = candidate.content?.parts
+        ?.map((part) => part.text)
+        .filter((part) => typeof part === 'string')
+        .join('')
+        .trim()
+      return parsePetDirectoryJson(text ?? '')
     } catch (error) {
+      if (signal?.aborted) throw error
       lastError = error
     }
   }
   throw lastError ?? new Error('Pencarian direktori hewan berbasis Google Search tidak tersedia.')
+}
+
+async function searchGeminiGroundedPetPlaces({ query, lat, lon, cityName, signal }) {
+  const city = cityName || query || `sekitar koordinat ${lat}, ${lon}`
+  return (await fetchPetDirectoryByCity(city, lat, lon, signal)).map((place) => ({
+    ...place,
+    openingHours: place.hours,
+  }))
 }
 
 export async function searchPetPlacesRealTime({ query = '', lat, lon, cityName = '', signal }) {
