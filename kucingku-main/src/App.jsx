@@ -82,7 +82,6 @@ function clinicFallbackName(category, road, area, latitude, longitude) {
   return `${categoryLabel} · ${location}`
 }
 
-const DEFAULT_CLINIC_CENTER = { latitude: -7.2575, longitude: 112.7521 }
 const CURATED_CLINIC_FALLBACK = [
   {
     id: 'curated/veterinary-gubeng',
@@ -670,15 +669,17 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
     clinicMapCenterButton = addMapOverlayButton(
       clinicMap,
       'map-center-button',
-      'Pusatkan Lokasi',
+      'Pusatkan ke Lokasi Saya',
       mapTargetSvg,
       () => {
         const currentState = window.__kkState
-        const target =
-          currentState?.gpsPosition ??
-          currentState?.clinicSearchCenter ??
-          currentState?.clinicCenter ??
-          center
+        const userLocation = currentState?.userLocation
+        const target = userLocation
+          ? {
+              latitude: Number(userLocation.latitude),
+              longitude: Number(userLocation.longitude),
+            }
+          : center
         if (!Number.isFinite(Number(target.latitude)) || !Number.isFinite(Number(target.longitude))) return
         clinicMapUserMoved = true
         noteClinicMapProgrammaticMove(mapInstance, target, Math.max(15, mapInstance.getZoom()))
@@ -687,6 +688,11 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
           Math.max(15, mapInstance.getZoom()),
           { duration: 0.8 },
         )
+        if (currentState) {
+          currentState.clinicLocationSource = 'gps'
+          currentState.clinicQuery = ''
+          window.clinicUseLocation?.()
+        }
       },
     )
     clinicMapSearchAreaButton = addMapOverlayButton(
@@ -882,8 +888,7 @@ function emptyLegacyData(state) {
   state.applications = []
   state.cl = []
   state.clSearch = ''
-  state.userClinicCoords = null
-  state.userClinicLocationError = ''
+  state.userLocation = null
   state.clinics = []
   state.clinicCenter = null
   state.clinicSearchCenter = null
@@ -1775,7 +1780,10 @@ function App() {
       let clinicPlaces = []
       let activeLocationLabel = ''
       let clinicCache = null
+      let lastClinicFetchCenter = null
+      let lastClinicFetchSource = ''
       const cancelClinicRequest = () => {
+        const wasLoading = Boolean(clinicRequestController)
         clinicRequestId += 1
         clinicRequestController?.abort()
         clinicRequestController = undefined
@@ -1788,6 +1796,10 @@ function App() {
         clinicRouteController?.abort()
         clinicRouteController = undefined
         state.clinicRoute = null
+        if (wasLoading) {
+          lastClinicFetchCenter = null
+          lastClinicFetchSource = ''
+        }
         state.clinicLoading = false
         state.clinicLocating = false
         state.clinicSuggestions = []
@@ -2619,6 +2631,8 @@ function App() {
         const controller = new AbortController()
         clinicRequestController = controller
         const requestId = ++clinicRequestId
+        lastClinicFetchCenter = center
+        lastClinicFetchSource = source
         state.clinicLocationSource = source
         state.clinicCenter = center
         state.clinicSearchCenter = center
@@ -2708,13 +2722,7 @@ function App() {
             ...sourceResults.values(),
             curatedClinicsAt(center),
           ])
-          const activeCenter =
-            source === 'gps' &&
-            state.gpsPosition &&
-            !clinicMapUserMoved &&
-            !(clinicMapSearchAreaButton && !clinicMapSearchAreaButton.hidden)
-              ? { latitude: state.gpsPosition.latitude, longitude: state.gpsPosition.longitude }
-              : center
+          const activeCenter = center
           state.clinicCenter = activeCenter
           state.clinicSearchCenter = activeCenter
           sortClinicsFrom(activeCenter)
@@ -2773,6 +2781,7 @@ function App() {
         }
       }
       const selectClinicSearchLocation = (center, query, locationLabel = query) => {
+        clinicLocationRequestId += 1
         clinicMapUserMoved = false
         clinicMapSelectedPlaceId = null
         clinicRouteRequestId += 1
@@ -2790,49 +2799,54 @@ function App() {
         void loadClinicsAt(center, 'manual')
         if (clinicMap) {
           clinicMapUserMoved = true
-          noteClinicMapProgrammaticMove(clinicMap, center, 14)
+          noteClinicMapProgrammaticMove(clinicMap, center, 13)
           clinicMap.flyTo(
             [center.latitude, center.longitude],
-            14,
+            13,
             { duration: 0.8 },
           )
         }
       }
-      const clinicFallbackCoords = { lat: -7.2575, lng: 112.7521 }
-      const clinicCategoryKeywords = {
-        Semua: 'klinik hewan petshop grooming',
-        'Klinik Hewan': 'klinik hewan dokter hewan',
-        Petshop: 'pet shop',
-        Grooming: 'grooming kucing hewan',
-      }
+      const clinicFallbackCoords = { latitude: -7.2575, longitude: 112.7521 }
       let clinicLocationRequestId = 0
       const requestUserClinicLocation = () => {
         const requestId = ++clinicLocationRequestId
         if (!navigator.geolocation) {
-          state.userClinicCoords = { ...clinicFallbackCoords }
-          state.userClinicLocationError = ''
+          state.userLocation = { ...clinicFallbackCoords }
+          state.clinicLocationSource = 'default'
+          state.clinicLocating = false
           window.R()
           return
         }
         navigator.geolocation.getCurrentPosition(
           (position) => {
             if (requestId !== clinicLocationRequestId) return
-            state.userClinicCoords = {
-              lat: position.coords.latitude,
-              lng: position.coords.longitude,
+            const manualSearchActive = state.clinicLocationSource === 'manual'
+            state.userLocation = {
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
             }
-            state.userClinicLocationError = ''
+            if (!manualSearchActive) state.clinicLocationSource = 'gps'
+            state.clinicLocating = false
             window.R()
-          }, (error) => {
+          },
+          (error) => {
             if (requestId !== clinicLocationRequestId) return
+            const manualSearchActive = state.clinicLocationSource === 'manual'
             if (error.code === 1 || error.code === 2) {
-              state.userClinicCoords = { ...clinicFallbackCoords }
-              state.userClinicLocationError = ''
+              state.userLocation = { ...clinicFallbackCoords }
+              state.clinicError = ''
+              state.clinicErrorStage = ''
+              if (!manualSearchActive) state.clinicLocationSource = 'default'
             } else {
-              state.userClinicCoords = null
-              state.userClinicLocationError =
-                'Lokasi GPS belum tersedia. Tekan ikon GPS untuk mencoba lagi.'
+              if (!manualSearchActive) {
+                state.userLocation = null
+                state.clinicError =
+                  'Lokasi GPS belum tersedia. Tekan ikon GPS untuk mencoba lagi.'
+                state.clinicErrorStage = 'geolocation'
+              }
             }
+            state.clinicLocating = false
             window.R()
           },
           locationOptions,
@@ -2845,14 +2859,50 @@ function App() {
           state.tab === 3 &&
           state.sub[1] === 2
         if (!shouldLoad) {
-          clinicViewActive = false
+          if (clinicViewActive) {
+            clinicViewActive = false
+            cancelClinicRequest()
+          }
           return
         }
-        if (clinicViewActive) return
-        clinicViewActive = true
-        state.userClinicCoords = null
-        state.userClinicLocationError = ''
-        requestUserClinicLocation()
+        if (!clinicViewActive) {
+          clinicViewActive = true
+          if (!state.userLocation) {
+            state.clinicLocationSource = 'gps'
+            state.clinicLocating = true
+            state.clinicError = ''
+            state.clinicErrorStage = ''
+            requestUserClinicLocation()
+            window.R()
+            return
+          }
+        }
+        if (state.clinicLocationSource === 'manual') {
+          if (
+            !state.clinicLoading &&
+            !state.clinicsLoaded &&
+            !state.clinicError &&
+            state.clinicCenter
+          ) {
+            void loadClinicsAt(state.clinicCenter, 'manual')
+          }
+          return
+        }
+        if (!state.userLocation) return
+        const center = {
+          latitude: Number(state.userLocation.latitude),
+          longitude: Number(state.userLocation.longitude),
+        }
+        state.clinicCenter = center
+        state.clinicSearchCenter = center
+        sortClinicsFrom(center)
+        const changed =
+          !lastClinicFetchCenter ||
+          lastClinicFetchSource !== state.clinicLocationSource ||
+          distanceMeters(lastClinicFetchCenter, center) > 300
+        if (!state.clinicLoading && changed) {
+          void loadClinicsAt(center, state.clinicLocationSource || 'gps')
+        }
       }
       window.clinicSelectPlace = (clinicId) => {
         const clinic = state.clinics?.find((place) => place.id === clinicId)
@@ -2881,8 +2931,13 @@ function App() {
         clinicMapSelectedPlaceId = clinicId
         clinicMapUserMoved = true
         const center =
-          state.gpsPosition ??
-          state.clinicCenter
+          state.userLocation ??
+          (state.clinicCenter
+            ? {
+                latitude: state.clinicCenter.latitude,
+                longitude: state.clinicCenter.longitude,
+              }
+            : null)
         if (!center) {
           window.toast('Lokasi pengguna belum tersedia untuk membuat rute.')
           return
@@ -2907,7 +2962,7 @@ function App() {
         const timeout = window.setTimeout(() => controller.abort(), 9000)
         try {
           const routeUrl =
-            `https://router.project-osrm.org/route/v1/foot/` +
+            `https://router.project-osrm.org/route/v1/driving/` +
             `${center.longitude},${center.latitude};${clinic.longitude},${clinic.latitude}` +
             '?overview=full&geometries=geojson'
           const response = await fetch(routeUrl, { signal: controller.signal })
@@ -2937,9 +2992,6 @@ function App() {
           window.clearTimeout(timeout)
           if (clinicRouteRequestId === requestId) clinicRouteController = undefined
         }
-      }
-      window.clinicOpenMaps = (clinicId) => {
-        void window.clinicRoute(clinicId)
       }
       window.clinicSetFilter = (filter) => {
         state.clinicFilter = filter
@@ -3008,11 +3060,22 @@ function App() {
         clinicRequestController?.abort()
         clinicRequestController = undefined
         clinicRequestId += 1
-        const center =
-          state.gpsPosition ??
-          DEFAULT_CLINIC_CENTER
-        const source = state.gpsPosition ? 'gps' : 'default'
-        state.clinicLocationSource = source
+        const center = state.userLocation
+          ? {
+              latitude: state.userLocation.latitude,
+              longitude: state.userLocation.longitude,
+            }
+          : null
+        if (!center) {
+          state.clinicLocationSource = 'gps'
+          state.clinicLocating = true
+          state.clinicError = ''
+          state.clinicErrorStage = ''
+          window.R()
+          requestUserClinicLocation()
+          return
+        }
+        state.clinicLocationSource = 'gps'
         state.clinicError = ''
         state.clinicErrorStage = ''
         state.clinicLoading = false
@@ -3055,10 +3118,6 @@ function App() {
         )
       }
       window.clinicUseLocation = () => {
-        const center =
-          state.gpsPosition ??
-          DEFAULT_CLINIC_CENTER
-        const source = state.gpsPosition ? 'gps' : 'default'
         clinicSuggestionRequestId += 1
         window.clearTimeout(clinicSuggestionTimer)
         clinicSuggestionController?.abort()
@@ -3071,12 +3130,18 @@ function App() {
         state.clinicSuggestionError = ''
         state.clinicSuggestionQuery = ''
         state.clinicRoute = null
-        state.clinicLocationSource = source
-        state.clinicSearchCenter = center
+        state.clinicLocationSource = 'gps'
+        state.clinicError = ''
+        state.clinicErrorStage = ''
+        state.clinicLoading = false
+        state.clinicLocating = true
+        state.clinicsLoaded = false
+        state.userLocation = null
         clinicRouteRequestId += 1
         clinicRouteController?.abort()
         clinicRouteController = undefined
-        void loadClinicsAt(center, source)
+        window.R()
+        requestUserClinicLocation()
       }
       window.clinicSearch = async () => {
         const query = document.querySelector('#clinic-query')?.value?.trim()
@@ -3084,6 +3149,7 @@ function App() {
           window.clinicQueryChanged('')
           return
         }
+        clinicLocationRequestId += 1
         const preset = getClinicLocationPreset(query)
         if (preset) {
           clinicSuggestionRequestId += 1
@@ -3161,7 +3227,7 @@ function App() {
           return
         }
         if (state.clinicErrorStage === 'geolocation') {
-          window.toast('Aktifkan izin lokasi perangkat, lalu nyalakan kembali toggle Izin lokasi di Profil.')
+          window.clinicUseLocation()
           return
         }
         const center = state.clinicSearchCenter ?? state.clinicCenter
@@ -3181,60 +3247,84 @@ function App() {
       }
       window.clin = () => {
         const categories = ['Semua', 'Klinik Hewan', 'Petshop', 'Grooming']
+        const categoryFor = (place) =>
+          place.category === 'Pet shop'
+            ? 'Petshop'
+            : place.category === 'Grooming'
+              ? 'Grooming'
+              : 'Klinik Hewan'
         const filter = state.clinicFilter || 'Semua'
-        const keyword = clinicCategoryKeywords[filter] || clinicCategoryKeywords.Semua
         const query = String(state.clinicQuery || '').trim()
-        const coords = state.userClinicCoords
-        const hasCoords =
-          Number.isFinite(Number(coords?.lat)) &&
-          Number.isFinite(Number(coords?.lng))
-        const searchTerm = query ? `${keyword} di ${query}` : keyword
-        let embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(searchTerm)}`
-        if (!query && hasCoords) {
-          embedUrl += `&ll=${coords.lat},${coords.lng}`
+        const places = (state.clinics ?? []).filter(
+          (place) =>
+            isValidPetPlace(place) &&
+            (filter === 'Semua' || categoryFor(place) === filter),
+        )
+        const cards = places
+          .map((place) => {
+            const badgeClass =
+              place.category === 'Pet shop'
+                ? 'petshop'
+                : place.category === 'Grooming'
+                  ? 'grooming'
+                  : place.category === 'Darurat'
+                    ? 'emergency'
+                    : 'veterinary'
+            return `<article class="card clinic-card" data-clinic-id="${clinicEscape(place.id)}" tabindex="0" aria-label="Rute ke ${clinicEscape(place.name)}" onclick="clinicRoute(this.dataset.clinicId)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();clinicRoute(this.dataset.clinicId)}"><div class="r sb"><span class="tag clinic-category-badge ${badgeClass}">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${Number(place.distanceKm || 0).toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3><div class="m">${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</div><div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicRoute(this.dataset.clinicId)">Rute di Peta</button></div></article>`
+          })
+          .join('')
+        const route = state.clinicRoute
+        const routeTarget = route
+          ? state.clinics?.find((place) => place.id === route.targetId)
+          : null
+        const distanceText = (meters) =>
+          meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`
+        const durationText = (seconds) => {
+          const minutes = Math.max(1, Math.round(seconds / 60))
+          return minutes >= 60
+            ? `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`
+            : `${minutes} menit`
         }
-        embedUrl += '&z=14&t=&ie=UTF8&iwloc=&output=embed'
-        const mapsSearchTerm =
-          query || !hasCoords
-            ? searchTerm
-            : `${keyword} ${coords.lat},${coords.lng}`
-        const mapsUrl =
-          `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsSearchTerm)}`
+        const routePanel =
+          route && routeTarget
+            ? `<div class="card clinic-route-panel"><div class="r sb"><div><b>Rute ke ${clinicEscape(routeTarget.name)}</b><div class="m">${distanceText(route.distanceMeters)} · sekitar ${durationText(route.durationSeconds)}</div>${route.message ? `<div class="m">${clinicEscape(route.message)}</div>` : ''}</div><button class="btn s o" onclick="clinicClearRoute()">Tutup</button></div></div>`
+            : ''
+        const status = state.clinicError
+          ? `<div class="empty" role="status">${clinicEscape(state.clinicError)}<br><br><button class="btn s" onclick="clinicRetry()">Coba lagi</button></div>`
+          : state.clinicLoading || state.clinicLocating
+            ? '<div class="clinic-loading" role="status"><span class="clinic-loading-spinner" aria-hidden="true"></span>Mencari lokasi dan tempat di sekitar…</div>'
+            : ''
+        const empty =
+          !state.clinicLoading &&
+          !state.clinicLocating &&
+          !state.clinicError &&
+          state.clinicsLoaded &&
+          !places.length
+            ? '<div class="empty">Belum ada tempat pada kategori ini di area pencarian.</div>'
+            : ''
         const filterButtons = categories
           .map(
             (category) =>
               `<button class="btn s ${filter === category ? '' : 'o'}" aria-pressed="${filter === category}" onclick="clinicSetFilter('${category}')">${category}</button>`,
           )
           .join('')
-        window.clinicSetFilter = (category) => {
-          if (!categories.includes(category)) return
-          state.clinicFilter = category
-          window.R()
-        }
-        window.clinicQueryChanged = (value) => {
-          state.clinicQuery = value
-        }
-        window.clinicSearch = () => {
-          state.clinicQuery = document.querySelector('#clinic-query')?.value?.trim() || ''
-          window.R()
-        }
-        window.clinicQueryKeydown = (event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            window.clinicSearch()
-          }
-        }
-        window.clinicUseLocation = () => {
-          state.clinicQuery = ''
-          state.userClinicCoords = null
-          state.userClinicLocationError = ''
-          window.R()
-          requestUserClinicLocation()
-        }
-        const locationMessage = state.userClinicLocationError
-          ? `<p class="clinic-location-message" role="status">${clinicEscape(state.userClinicLocationError)}</p>`
-          : ''
-        return `<div class="r clinic-search"><div class="clinic-search-field"><input id="clinic-query" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, atau tempat…" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"></div><button type="button" class="btn s" onclick="clinicSearch()">Cari</button></div><div class="r clinic-filters">${filterButtons}</div>${locationMessage}<div class="clinic-map-frame" aria-label="Peta klinik, petshop, dan grooming sekitar"><iframe class="clinic-map-embed" title="Google Maps: klinik hewan, petshop, dan grooming" src="${clinicEscape(embedUrl)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe><button type="button" class="map-center-button clinic-center-button" aria-label="Pusatkan ke Lokasi Saya" title="Pusatkan ke Lokasi Saya" onclick="clinicUseLocation()">${mapTargetSvg}</button></div><a class="btn s o clinic-open-maps" href="${clinicEscape(mapsUrl)}" target="_blank" rel="noopener noreferrer">Buka di Google Maps</a>`
+        const suggestions = (state.clinicSuggestions ?? [])
+          .map(
+            (suggestion, index) =>
+              `<button type="button" class="clinic-suggestion" role="option" aria-selected="false" onclick="clinicChooseSuggestion(${index})"><span>${clinicEscape(suggestion.label)}</span>${suggestion.detail ? `<small>${clinicEscape(suggestion.detail)}</small>` : ''}</button>`,
+          )
+          .join('')
+        const suggestionContent = state.clinicSuggestionsLoading
+          ? '<div class="clinic-suggestion-status">Mencari saran lokasi…</div>'
+          : state.clinicSuggestionError
+            ? `<div class="clinic-suggestion-status">${clinicEscape(state.clinicSuggestionError)}</div>`
+            : suggestions
+        const suggestionsExpanded = Boolean(
+          state.clinicSuggestionsLoading ||
+          state.clinicSuggestionError ||
+          state.clinicSuggestions?.length,
+        )
+        return `<div class="r clinic-search"><div class="clinic-search-field"><input id="clinic-query" role="combobox" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${suggestionsExpanded}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, kecamatan, jalan, atau tempat…" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran lokasi">${suggestionContent}</div></div><button type="button" class="btn s" onclick="clinicSearch()">Cari</button></div><div class="r clinic-filters">${filterButtons}</div>${status}<div id="clinic-map" class="clinic-map" aria-label="Peta Klinik Hewan, Petshop, dan Grooming"></div>${routePanel}<div class="clinic-card-list">${cards || empty}</div>`
       }
       window.communitySetTab = (index) => {
         if (!Number.isInteger(index) || index < 0 || index > 2) return
@@ -3620,6 +3710,7 @@ function App() {
           stopTrackerNavigation(false)
         }
         const previousTrackerMap = document.querySelector('#tracker-live-map')
+        const previousClinicMap = document.querySelector('#clinic-map')
         const previousClinicInput = document.querySelector('#clinic-query')
         const clinicInputWasFocused = document.activeElement === previousClinicInput
         const clinicInputSelectionStart = previousClinicInput?.selectionStart
@@ -3629,10 +3720,14 @@ function App() {
         const result = originalRender(...args)
         syncBottomNavigation()
         const renderedTrackerMap = document.querySelector('#tracker-live-map')
+        const renderedClinicMap = document.querySelector('#clinic-map')
         const renderedTrackerDetails = document.querySelector('.tracker-details')
         if (renderedTrackerDetails && trackerDetailsOpen) renderedTrackerDetails.open = true
         if (previousTrackerMap && renderedTrackerMap && previousTrackerMap !== renderedTrackerMap) {
           renderedTrackerMap.replaceWith(previousTrackerMap)
+        }
+        if (previousClinicMap && renderedClinicMap && previousClinicMap !== renderedClinicMap) {
+          renderedClinicMap.replaceWith(previousClinicMap)
         }
         const renderedClinicInput = document.querySelector('#clinic-query')
         if (clinicInputWasFocused && renderedClinicInput) {
@@ -3666,6 +3761,38 @@ function App() {
           )
         } else {
           removeTrackerMap()
+        }
+        const currentClinicMap = document.querySelector('#clinic-map')
+        const clinicCenter =
+          state.clinicSearchCenter ??
+          state.clinicCenter ??
+          state.userLocation
+        if (
+          currentClinicMap &&
+          state.tab === 3 &&
+          state.sub[1] === 2 &&
+          clinicCenter
+        ) {
+          const filter = state.clinicFilter || 'Semua'
+          const clinicMapPlaces = (state.clinics ?? []).filter(
+            (place) =>
+              isValidPetPlace(place) &&
+              (filter === 'Semua' ||
+                (filter === 'Petshop' && place.category === 'Pet shop') ||
+                (filter === 'Grooming' && place.category === 'Grooming') ||
+                (filter === 'Klinik Hewan' &&
+                  place.category !== 'Pet shop' &&
+                  place.category !== 'Grooming')),
+          )
+          syncClinicMap(
+            currentClinicMap,
+            clinicCenter,
+            clinicMapPlaces,
+            state.clinicRoute,
+            state.clinicLocationSource,
+          )
+        } else {
+          removeClinicMap()
         }
         if (state.trackerNavigationActive) updateNavigationRoute()
         saveState(state)
