@@ -2298,6 +2298,7 @@ function App() {
       window.__kkCleanupSocial = () => {
         window.clearInterval(dmPollTimer)
         window.clearTimeout(storyTimer)
+        window.removeEventListener('hashchange', navigateFeedPostFromHash)
         stopTrackerTransmitter()
         stopTrackerNavigation(false)
         window.clearInterval(trackerHistoryInterval)
@@ -2710,6 +2711,7 @@ function App() {
         document.querySelector('#ob')?.classList.add('off')
         document.querySelector('#ld')?.classList.add('off')
         window.R()
+        navigateFeedPostFromHash()
         window.toast(`Selamat datang, ${legacyState.name}`)
       }
 
@@ -2893,7 +2895,43 @@ function App() {
             return Number.isFinite(created) && created <= Date.now() && Date.now() - created < 86400000
           })
           .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-      const originalCommunityFeed = window.feed
+      const expandedFeedCaptions = new Set()
+      const feedPostLink = (post) => {
+        const postId = post.__rowId ?? post.id
+        const url = new URL(window.location.href)
+        url.hash = `feed-post-${encodeURIComponent(postId ?? '')}`
+        return url.href
+      }
+      const navigateFeedPostFromHash = () => {
+        const prefix = '#feed-post-'
+        if (!activeUser || !isReady || !window.location.hash.startsWith(prefix)) return
+        const encodedId = window.location.hash.slice(prefix.length)
+        const post = state.fp.find(
+          (item) => encodeURIComponent(item.__rowId ?? item.id ?? '') === encodedId,
+        )
+        if (!post) {
+          window.toast('Postingan dari tautan ini tidak ditemukan.')
+          return
+        }
+        state.tab = 3
+        state.sub[1] = 0
+        window.R()
+        window.requestAnimationFrame(() => {
+          document.getElementById(`feed-post-${post.__rowId ?? post.id}`)?.scrollIntoView({ block: 'start' })
+        })
+      }
+      window.addEventListener('hashchange', navigateFeedPostFromHash)
+      const renderFeedCommentsSheet = (index) => {
+        const post = state.fp[index]
+        if (!post) return ''
+        const comments = (post.cm ?? []).slice().reverse()
+        const commentRows = comments.map((comment) => {
+          const authorName = Array.isArray(comment) ? comment[0] : comment.authorName
+          const text = Array.isArray(comment) ? comment[1] : comment.text
+          return `<div class="feed-comment-sheet-item"><b>${socialEscape(authorName || 'Pengguna')}</b><span>${socialEscape(text || '')}</span></div>`
+        }).join('')
+        return `<section class="feed-comments-sheet"><header><h2>Komentar</h2><button type="button" class="feed-sheet-close" aria-label="Tutup komentar" onclick="cl_()">×</button></header><div class="feed-comments-sheet-list">${commentRows || '<p class="feed-comments-empty">Belum ada komentar. Jadilah yang pertama berkomentar.</p>'}</div><form class="feed-comment-compose" onsubmit="event.preventDefault();feedCommentSubmit(${index})"><input id="feed-comment-input" maxlength="500" placeholder="Tambahkan komentar..." aria-label="Tulis komentar" required><button type="submit" aria-label="Kirim komentar">${I('arrowRight',18)}</button></form></section>`
+      }
       window.feed = () => {
         const stories = storyList()
         const ownStory = stories.find((story) => story.me)
@@ -2906,7 +2944,139 @@ function App() {
           ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Cerita Anda</span></button>`
           : ''
         const storyEmptyState = storyEntries || ownStory ? '' : '<span class="community-stories-empty">Belum ada story baru.</span>'
-        return `<section class="card community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${addStoryEntry}${ownStoryEntry}${storyEntries}${storyEmptyState}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
+        const activeCategory = state.ffc || 'Semua'
+        const posts = state.fp
+          .map((post, index) => ({ post, index }))
+          .filter(({ post }) => {
+            const category = post.cat === 'Cerita' || !post.cat ? 'Diskusi' : post.cat
+            return activeCategory === 'Semua' || category === activeCategory
+          })
+        const activeCat = state.cats?.[state.cur]
+        const catLabel = activeCat?.n && activeCat.n !== '-'
+          ? `${activeCat.n}${activeCat.r && activeCat.r !== '-' ? ` • ${activeCat.r}` : ''}`
+          : ''
+        const postMarkup = posts.map(({ post, index }) => {
+          const photos = Array.isArray(post.photos) && post.photos.length
+            ? post.photos
+            : post.photo
+              ? [post.photo]
+              : []
+          const category = post.cat === 'Cerita' || !post.cat ? 'Diskusi' : post.cat
+          const categoryClass = category === 'Tips' ? 'tips' : category === 'Tanya' ? 'tanya' : 'diskusi'
+          const avatar = post.me && state.pph
+            ? `<img class="feed-post-avatar-photo" src="${socialEscape(state.pph)}" alt="">`
+            : `<span class="feed-post-avatar-initial">${socialEscape(initials(post.a))}</span>`
+          const media = photos.length
+            ? `<div class="post-media-container" ondblclick="feedDoubleTapLike(${index})">${photos.length > 1 ? `<span class="gallery-badge" id="gbadge-${index}">${1}/${photos.length}</span>` : ''}${photos.length > 1 ? `<div class="post-gallery" onscroll="window.handleGalleryScroll(this,${index})">${photos.map((photo, photoIndex) => `<img class="pimg-slide" src="${socialEscape(photo)}" alt="Foto ${photoIndex + 1} dari ${photos.length}" loading="lazy">`).join('')}</div>` : `<img class="pimg" src="${socialEscape(photos[0])}" alt="Foto postingan dari ${socialEscape(post.a || 'Pengguna')}" loading="lazy">`}${catLabel ? `<span class="media-tag-badge">${socialEscape(catLabel)}</span>` : ''}</div>`
+            : ''
+          const caption = String(post.txt ?? '')
+          const expanded = expandedFeedCaptions.has(index)
+          const captionMarkup = caption
+            ? `<div class="post-caption"><b>${socialEscape(post.a || 'Pengguna')}</b> <span class="post-caption-text ${expanded ? 'is-expanded' : ''}">${socialEscape(caption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</div>`
+            : ''
+          const comments = post.cm ?? []
+          const latestComment = comments[comments.length - 1]
+          const latestCommentMarkup = latestComment
+            ? `<div class="feed-latest-comment"><b>${socialEscape(Array.isArray(latestComment) ? latestComment[0] : latestComment.authorName || 'Pengguna')}</b> ${socialEscape(Array.isArray(latestComment) ? latestComment[1] : latestComment.text || '')}</div>`
+            : ''
+          const postId = post.__rowId ?? post.id ?? index
+          return `<article class="card post-card" id="feed-post-${socialEscape(postId)}">
+            <header class="post-header"><span class="feed-post-avatar">${avatar}</span><div class="post-author-info"><div class="post-author-line"><h3 class="post-author-name">${socialEscape(post.a || 'Pengguna')}</h3><span class="tag-pill tag-pill--${categoryClass}">${socialEscape(category)}</span></div></div><button type="button" class="post-menu-button" aria-label="Opsi postingan" title="Opsi postingan" onclick="openFeedPostMenu(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg></button></header>
+            ${media}
+            <div class="post-action-bar"><div class="post-action-group"><button type="button" class="post-action-btn ${post.k ? 'liked' : ''}" aria-label="${post.k ? 'Batal suka' : 'Suka'}" title="${post.k ? 'Batal suka' : 'Suka'}" onclick="fLike(${index})">${I('heart',24,post.k)}</button><button type="button" class="post-action-btn" aria-label="Lihat komentar" title="Komentar" onclick="openFeedComments(${index})">${I('msg',24)}</button><button type="button" class="post-action-btn" aria-label="Bagikan postingan" title="Bagikan" onclick="fShare(${index})">${I('send',24)}</button></div><button type="button" class="post-action-btn bookmark-btn ${post.saved ? 'saved' : ''}" aria-label="${post.saved ? 'Hapus dari simpanan' : 'Simpan postingan'}" title="${post.saved ? 'Hapus dari simpanan' : 'Simpan'}" onclick="fSavePost(${index})">${I('bookmark',24,post.saved)}</button></div>
+            ${post.l > 0 ? `<div class="liked-by-line">${post.l === 1 ? '1 suka' : `Disukai oleh <b>Iqbal</b> dan <b>${post.l - 1} lainnya</b>`}</div>` : ''}
+            ${captionMarkup}
+            <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${socialEscape(rel(post.t ?? Date.now()))}</time></div>
+          </article>`
+        }).join('')
+        const composer = `<button type="button" class="card feed-composer" onclick="newPost()"><span class="feed-composer-avatar">${socialEscape(initials(state.name))}</span><span class="feed-composer-prompt">Tulis postingan baru...</span><span class="feed-composer-camera" aria-hidden="true">${I('cam',20)}</span></button>`
+        const filters = `<div class="feed-category-filters">${chips('ffc', ['Semua', 'Diskusi', 'Tips', 'Tanya'])}</div>`
+        return `<section class="card community-stories" aria-label="Sorotan kucing"><div class="community-stories-heading">Sorotan Kucing</div><div class="story-rail">${addStoryEntry}${ownStoryEntry}${storyEntries}${storyEmptyState}</div></section>${composer}${filters}${postMarkup || '<div class="empty">Belum ada postingan di kategori ini.</div>'}`
+      }
+      window.toggleFeedCaption = (index) => {
+        if (expandedFeedCaptions.has(index)) expandedFeedCaptions.delete(index)
+        else expandedFeedCaptions.add(index)
+        window.R()
+      }
+      window.feedDoubleTapLike = (index) => {
+        const post = state.fp[index]
+        if (!post) return
+        const postId = post.__rowId ?? post.id ?? index
+        if (!post.k) window.fLike(index)
+        window.requestAnimationFrame(() => {
+          const media = document.getElementById(`feed-post-${postId}`)?.querySelector('.post-media-container')
+          if (!media) return
+          const burst = document.createElement('span')
+          burst.className = 'feed-heart-burst'
+          burst.setAttribute('aria-hidden', 'true')
+          burst.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"></path></svg>'
+          media.appendChild(burst)
+          window.setTimeout(() => burst.remove(), 800)
+        })
+      }
+      window.openFeedComments = (index) => {
+        window.open_(renderFeedCommentsSheet(index))
+      }
+      window.feedCommentSubmit = async (index) => {
+        const input = document.querySelector('#feed-comment-input')
+        const text = input?.value?.trim()
+        if (!text || typeof window.fSendWithText !== 'function') return
+        await window.fSendWithText(index, text)
+        window.open_(renderFeedCommentsSheet(index))
+      }
+      window.openFeedPostMenu = (index) => {
+        const post = state.fp[index]
+        if (!post) return
+        const actions = post.me
+          ? `<button type="button" class="feed-post-menu-danger" onclick="deleteFeedPost(${index})">Hapus postingan</button>`
+          : `<button type="button" onclick="openFeedReport(${index})">Laporkan postingan</button>`
+        window.open_(`<div class="feed-post-menu"><h2>Opsi postingan</h2>${actions}<button type="button" onclick="copyFeedPostLink(${index})">Salin tautan</button><button type="button" class="feed-post-menu-cancel" onclick="cl_()">Batal</button></div>`)
+      }
+      window.copyFeedPostLink = async (index) => {
+        const post = state.fp[index]
+        if (!post) return
+        try {
+          await navigator.clipboard.writeText(feedPostLink(post))
+          window.cl_()
+          window.toast('Tautan postingan disalin.')
+        } catch (error) {
+          showError(error)
+        }
+      }
+      window.deleteFeedPost = (index) => {
+        const post = state.fp[index]
+        if (!post?.me) return
+        state.fp.splice(index, 1)
+        saveState(state)
+        window.cl_()
+        window.R()
+        window.toast('Postingan dihapus.')
+      }
+      window.openFeedReport = (index) => {
+        if (!state.fp[index] || state.fp[index].me) return
+        window.open_(`<form class="feed-report-form" onsubmit="event.preventDefault();submitFeedReport(${index})"><h2>Laporkan postingan</h2><label for="feed-report-reason">Alasan laporan</label><select id="feed-report-reason" required><option value="">Pilih alasan</option><option>Konten tidak pantas</option><option>Spam</option><option>Informasi menyesatkan</option><option>Lainnya</option></select><button type="submit" class="btn w">Kirim laporan</button></form>`)
+      }
+      window.submitFeedReport = async (index) => {
+        const reason = document.querySelector('#feed-report-reason')?.value
+        const post = state.fp[index]
+        if (!post || !reason || !activeUser) {
+          window.toast('Pilih alasan laporan dan pastikan Anda sudah masuk.')
+          return
+        }
+        const payload = {
+          type: 'report',
+          postId: post.__rowId,
+          reason,
+          createdAt: new Date().toISOString(),
+        }
+        try {
+          const reportId = await insertCommunityInteraction(activeUser.id, payload)
+          state.interactions.push({ ...payload, userId: activeUser.id, __rowId: reportId })
+          window.cl_()
+          window.toast('Laporan berhasil dikirim.')
+        } catch (error) {
+          showError(error)
+        }
       }
       const closeStoryTimer = () => window.clearTimeout(storyTimer)
       const initials = (name) =>
