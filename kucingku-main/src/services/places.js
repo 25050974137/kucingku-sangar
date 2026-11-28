@@ -21,24 +21,48 @@ function isIndonesiaCoordinate(latitude, longitude) {
 }
 
 export async function requestPlacesProxy(payload, signal) {
-  const { data, error } = await database().functions.invoke('places-proxy', {
-    body: payload,
-    signal,
-  })
-  if (error) {
-    const status = error.context?.status
-    if (status === 429) {
-      throw new Error('Pencarian sedang dibatasi sementara. Tunggu sebentar lalu coba lagi.')
-    }
-    if (status === 504) {
+  const controller = new AbortController()
+  let timedOut = false
+  const abortRequest = () => controller.abort(signal?.reason)
+  if (signal?.aborted) abortRequest()
+  else signal?.addEventListener('abort', abortRequest, { once: true })
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, 35000)
+  try {
+    const { data, error } = await database().functions.invoke('places-proxy', {
+      body: payload,
+      signal: controller.signal,
+    })
+    if (signal?.aborted) throw error ?? new DOMException('Pencarian dibatalkan.', 'AbortError')
+    if (timedOut) {
       throw new Error('Pencarian lokasi memerlukan waktu lebih lama. Coba lagi sebentar.')
     }
-    throw new Error(error.message || 'Layanan pencarian Klinik sedang tidak tersedia.')
+    if (error) {
+      const status = error.context?.status
+      if (status === 429) {
+        throw new Error('Pencarian sedang dibatasi sementara. Tunggu sebentar lalu coba lagi.')
+      }
+      if (status === 504) {
+        throw new Error('Pencarian lokasi memerlukan waktu lebih lama. Coba lagi sebentar.')
+      }
+      throw new Error(error.message || 'Layanan pencarian Klinik sedang tidak tersedia.')
+    }
+    if (!data || data.error) {
+      throw new Error(data?.error || 'Layanan pencarian Klinik tidak mengembalikan data.')
+    }
+    return data
+  } catch (error) {
+    if (signal?.aborted) throw error
+    if (timedOut) {
+      throw new Error('Pencarian lokasi memerlukan waktu lebih lama. Coba lagi sebentar.')
+    }
+    throw error
+  } finally {
+    clearTimeout(timeoutId)
+    signal?.removeEventListener('abort', abortRequest)
   }
-  if (!data || data.error) {
-    throw new Error(data?.error || 'Layanan pencarian Klinik tidak mengembalikan data.')
-  }
-  return data
 }
 
 export async function searchPlaceSuggestions(query, signal) {

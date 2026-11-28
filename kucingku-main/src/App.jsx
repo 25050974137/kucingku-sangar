@@ -118,11 +118,8 @@ function clinicOpeningStatus(openingHours) {
   }
 }
 
-function clinicMarkerColor(category) {
-  if (category === 'Darurat') return '#dc2626'
-  if (category === 'Klinik') return '#2563eb'
-  if (category === 'Pet shop') return '#16a34a'
-  return '#9333ea'
+function clinicMarkerColor() {
+  return '#2563eb'
 }
 
 const petPlaceNamePatterns = [
@@ -742,7 +739,7 @@ function removeClinicMap() {
 }
 
 function createClinicMarkerIcon(category, selected = false) {
-  const color = clinicMarkerColor(category)
+  const color = clinicMarkerColor()
   const glyph =
     category === 'Pet shop'
       ? '<path d="M5 9h14l1 11H4L5 9Zm3 0a4 4 0 0 1 8 0" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -772,7 +769,7 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   if (!clinicMap) {
     clinicMapElement = element
     clinicMap = L.map(element, {
-      zoomControl: false,
+      zoomControl: true,
       attributionControl: true,
       fadeAnimation: false,
       zoomAnimation: false,
@@ -919,7 +916,7 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
             radius: 8,
             color: '#ffffff',
             weight: 2,
-            fillColor: centerSource === 'gps' ? '#2563eb' : '#16a34a',
+            fillColor: centerSource === 'gps' ? '#2563eb' : '#dc2626',
             fillOpacity: 0.95,
           }).bindTooltip(centerMarkerLabel, { direction: 'top' })
   centerMarker.addTo(clinicMapMarkers)
@@ -2346,6 +2343,11 @@ function App() {
         const controller = new AbortController()
         clinicRequestController = controller
         const requestId = ++clinicRequestId
+        let timedOut = false
+        const timeoutId = window.setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, 45000)
         lastClinicFetchCenter = center
         lastClinicFetchSource = source
         state.clinicLocationSource = source
@@ -2386,15 +2388,23 @@ function App() {
           state.clinicError = ''
           state.clinicErrorStage = ''
         } catch (error) {
-          if (controller.signal.aborted || error.name === 'AbortError' || requestId !== clinicRequestId) return
+          if (requestId !== clinicRequestId) return
+          if (controller.signal.aborted || error.name === 'AbortError') {
+            if (timedOut) {
+              state.clinicsLoaded = false
+              state.clinicErrorStage = 'places'
+              state.clinicError = 'Pencarian tempat terlalu lama. Periksa koneksi lalu coba lagi.'
+            }
+            return
+          }
           console.error('Pencarian tempat Klinik tidak dapat diselesaikan.', error)
-          state.clinicLoading = false
           state.clinicsLoaded = false
           state.clinicErrorStage = 'places'
           state.clinicError = error instanceof Error
             ? error.message
             : 'Pencarian tempat sementara tidak tersedia. Periksa koneksi lalu coba lagi.'
         } finally {
+          window.clearTimeout(timeoutId)
           if (requestId === clinicRequestId) {
             clinicRequestController = undefined
             state.clinicLoading = false
@@ -2424,7 +2434,7 @@ function App() {
         clinicRouteRequestId += 1
         clinicRouteController?.abort()
         clinicRouteController = undefined
-        void loadClinicsAt(center, 'manual')
+        return loadClinicsAt(center, 'manual')
       }
       window.clinicMapCenterChanged = (latitude, longitude) => {
         const center = { latitude: Number(latitude), longitude: Number(longitude) }
@@ -2448,7 +2458,7 @@ function App() {
         state.clinicSuggestionQuery = ''
         state.clinicSearchCenter = center
         state.clinicLocationSource = 'manual'
-        void loadClinicsAt(center, 'manual')
+        const loading = loadClinicsAt(center, 'manual')
         if (clinicMap) {
           clinicMapUserMoved = true
           noteClinicMapProgrammaticMove(clinicMap, center, 13)
@@ -2458,6 +2468,7 @@ function App() {
             { duration: 0.8 },
           )
         }
+        return loading
       }
       let clinicLocationRequestId = 0
       const requestUserClinicLocation = () => {
@@ -2670,6 +2681,10 @@ function App() {
           ],
         }
         window.R()
+        document.querySelector('.clinic-map-wrap')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        })
         try {
           const routeUrl =
             `https://router.project-osrm.org/route/v1/driving/` +
@@ -3045,6 +3060,8 @@ function App() {
         const controller = new AbortController()
         clinicRequestController = controller
         const requestId = ++clinicRequestId
+        let geocodeTimedOut = false
+        let geocodeTimeoutId
         state.clinicQuery = query
         state.clinicLocationSource = 'manual'
         state.clinics = []
@@ -3058,20 +3075,34 @@ function App() {
         state.clinicErrorStage = ''
         window.R()
         try {
+          geocodeTimeoutId = window.setTimeout(() => {
+            geocodeTimedOut = true
+            controller.abort()
+          }, 35000)
           if (requestId !== clinicRequestId) return
           const center = await geocodeClinicQuery(query, controller.signal)
+          window.clearTimeout(geocodeTimeoutId)
+          geocodeTimeoutId = undefined
           if (requestId !== clinicRequestId) return
           saveClinicSearchHistory({
             ...center,
             label: center.label || query,
             cityName: center.cityName || query,
           })
-          selectClinicSearchLocation(
+          await selectClinicSearchLocation(
             center,
             query,
           )
         } catch (error) {
-          if (error.name === 'AbortError' || requestId !== clinicRequestId) return
+          if (requestId !== clinicRequestId) return
+          if (geocodeTimedOut || error.name === 'AbortError') {
+            if (geocodeTimedOut) {
+              state.clinicsLoaded = false
+              state.clinicErrorStage = 'nominatim'
+              state.clinicError = 'Pencarian lokasi terlalu lama. Periksa koneksi lalu coba lagi.'
+            }
+            return
+          }
           console.warn('Pencarian lokasi Klinik tidak berhasil.', error)
           state.clinicLoading = false
           state.clinicsLoaded = false
@@ -3084,8 +3115,14 @@ function App() {
           state.clinicSearchCenter = null
           state.clinicLocationSource = 'manual'
           clinicPlaces = []
-          clinicRequestController = undefined
           window.R()
+        } finally {
+          window.clearTimeout(geocodeTimeoutId)
+          if (requestId === clinicRequestId) {
+            clinicRequestController = undefined
+            state.clinicLoading = false
+            window.R()
+          }
         }
       }
       window.clinicRetry = () => {
@@ -3124,12 +3161,6 @@ function App() {
             : categories
         const radiusKm = Number(state.clinicRadiusKm) || clinicSearchRadiusKm
         const query = String(state.clinicQuery || '').trim()
-        const center =
-          state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_CLINIC_LOCATION
-        const cityName =
-          center.cityName ||
-          String(center.label || query || '').split(',')[0].trim() ||
-          'area sekitar'
         const isFavorite = (id) => state.clinicFavorites?.some((favorite) => favorite.osm_id === id)
         const candidates = state.clinicShowSaved
           ? (state.clinicFavorites ?? []).map((favorite) => state.clinics?.find((place) => place.id === favorite.osm_id) ?? {
@@ -3184,26 +3215,17 @@ function App() {
           ${state.clinicReviewForm ? `<label for="clinic-review-rating">Nilai</label><select id="clinic-review-rating"><option value="5">5 - Sangat baik</option><option value="4">4 - Baik</option><option value="3">3 - Cukup</option><option value="2">2 - Kurang</option><option value="1">1 - Buruk</option></select><label for="clinic-review-comment">Komentar</label><textarea id="clinic-review-comment" maxlength="2000" placeholder="Bagikan pengalaman Anda"></textarea><button type="button" class="btn s" onclick="clinicReviewSubmit()">Kirim ulasan</button>` : '<button type="button" class="btn s o" onclick="clinicToggleReviewForm()">Tulis ulasan</button>'}
         </section>` : ''
         const cards = places.map((place) => `<article class="clinic-result-card ${place.id === state.clinicSelectedPlaceId ? 'is-selected' : ''}">
-          <div class="clinic-result-main">
-            <span class="clinic-result-icon ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}" aria-hidden="true">${categoryFor(place) === 'Petshop' ? '◇' : categoryFor(place) === 'Grooming' ? '⌁' : '+'}</span>
-            <div class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><span class="tag clinic-category-badge ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}">${categoryFor(place)}</span><small>${Number(place.distanceKm || 0).toFixed(1)} km dari titik pencarian</small><small class="clinic-result-address">${clinicEscape(place.address || 'Alamat tidak dicantumkan di OpenStreetMap')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingHours ? `${place.openingStatus} · ${clinicEscape(place.openingHours)}` : 'Jam buka tidak tersedia'}</small></div>
-          </div><div class="clinic-result-actions"><button type="button" class="btn s o" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)">Lihat di Peta</button><button type="button" class="btn s clinic-result-route" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRouteOnMap(this.dataset.clinicId)">Rute di Peta</button></div></article>`).join('')
+          <div class="clinic-result-heading"><span class="tag clinic-category-badge ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}">${categoryFor(place)}</span><span class="clinic-result-distance">${Number(place.distanceKm || 0).toFixed(1)} km</span></div>
+          <b class="clinic-result-name">${clinicEscape(place.name)}</b>
+          <small class="clinic-result-address">${clinicEscape(place.address || 'Alamat tidak dicantumkan di OpenStreetMap')}</small>
+          <div class="clinic-result-actions"><button type="button" class="btn s clinic-result-route" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRouteOnMap(this.dataset.clinicId)">Rute di Peta</button></div></article>`).join('')
         const empty = !state.clinicShowSaved && !state.clinicLoading && !state.clinicError && !state.clinicLocating ? '<div class="clinic-empty" role="status">Belum ada data terdaftar di area ini — coba geser peta atau perluas area pencarian.</div>' : ''
-        const showResultsHeader =
-          places.length > 0 ||
-          state.clinicLoading ||
-          state.clinicShowSaved ||
-          (state.clinicFavorites ?? []).length > 0
-        const resultsHeader = showResultsHeader
-          ? `<div class="clinic-results-header"><div class="clinic-results-count" role="status">${state.clinicLoading ? 'Mencari tempat…' : places.length ? `Menemukan ${places.length} tempat di sekitar ${clinicEscape(cityName)}` : ''}</div><button type="button" class="btn s o clinic-saved-button" onclick="clinicToggleSaved()">${state.clinicShowSaved ? 'Hasil terdekat' : 'Tersimpan'}</button></div>`
-          : ''
         return `<div class="clinic-screen">
           <div class="clinic-search" role="search">
-          <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota, jalan, tempat, atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, tempat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
+          <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota atau alamat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
           <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div></div>
           ${offlineStatus}${errorStatus}${loadingStatus}
           <div class="clinic-map-wrap">${markerMap}</div>
-          ${resultsHeader}
           <div class="clinic-results-list" aria-label="Daftar klinik dan layanan hewan">${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></div>`
       }
       window.clinicCloseDetail = () => {
