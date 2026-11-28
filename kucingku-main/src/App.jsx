@@ -3502,8 +3502,9 @@ function App() {
         const remove = document.querySelector('#ad-photo-remove')
         if (remove) remove.hidden = true
       }
-      const adoptionCategories = ['Semua', 'Tersedia', 'Jantan', 'Betina', 'Sudah Teradopsi']
+      const adoptionCategories = ['Semua', 'Tersedia', 'Jantan', 'Betina', 'Teradopsi']
       window.adoptionSetFilter = (filter) => {
+        if (filter === 'Sudah Teradopsi') filter = 'Teradopsi'
         if (!adoptionCategories.includes(filter)) return
         state.adoptionFilter = filter
         window.R()
@@ -3581,8 +3582,11 @@ function App() {
         )
       }
       window.adopt = () => {
-        const activeFilter = adoptionCategories.includes(state.adoptionFilter)
-          ? state.adoptionFilter
+        const savedFilter = state.adoptionFilter === 'Sudah Teradopsi'
+          ? 'Teradopsi'
+          : state.adoptionFilter
+        const activeFilter = adoptionCategories.includes(savedFilter)
+          ? savedFilter
           : 'Semua'
         const query = String(state.adoptionQuery ?? '')
         const chips = adoptionCategories.map((category) =>
@@ -3614,7 +3618,7 @@ function App() {
             const categoryMatch =
               activeFilter === 'Semua' ||
               (activeFilter === 'Tersedia' && !adopted) ||
-              (activeFilter === 'Sudah Teradopsi' && adopted) ||
+              (activeFilter === 'Teradopsi' && adopted) ||
               (activeFilter === 'Jantan' && gender === 'Jantan') ||
               (activeFilter === 'Betina' && gender === 'Betina')
             const isVisible = categoryMatch && (!normalizedQuery || searchText.includes(normalizedQuery))
@@ -3633,7 +3637,12 @@ function App() {
                 : `<button type="button" class="btn s adoption-apply" data-pet-name="${escapeHtml(name)}" onclick="apply(this.dataset.petName)">Ajukan Adopsi</button>`
             return `<article class="community-adoption-card" data-category-match="${categoryMatch}" data-search="${escapeHtml(searchText)}" ${isVisible ? '' : 'hidden'}><div class="adoption-photo">${photo}${status}</div><div class="adoption-card-content"><div class="adoption-name-row"><h2>${escapeHtml(name)}</h2>${genderBadge}</div><div class="adoption-metadata">${escapeHtml(breed)} <span>•</span> ${escapeHtml(age)} <span>•</span> ${escapeHtml(location)}</div>${healthMarkup ? `<div class="adoption-health-tags">${healthMarkup}</div>` : ''}<p class="adoption-description">${escapeHtml(description)}</p><footer class="adoption-card-footer"><span class="adoption-owner">${escapeHtml(owner)}</span><div class="adoption-card-actions">${actions}</div></footer></div></article>`
           }).join('')
-        return `<section class="adoption-tab" aria-label="Adopsi kucing"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Pasang Iklan Adopsi</button><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="empty adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>Tidak ada iklan adopsi yang cocok dengan pencarian atau filter ini.</div></section>`
+        const hasAdoptionRecords = (Array.isArray(state.ad) ? state.ad : [])
+          .some((adoption) => adoption && typeof adoption === 'object')
+        const emptyState = hasAdoptionRecords
+          ? '<div class="adoption-no-results">Tidak ada iklan adopsi yang cocok dengan pencarian atau filter ini.</div>'
+          : `<div class="adoption-empty-card"><span class="adoption-empty-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 41S6 30 6 17a10 10 0 0 1 18-6 10 10 0 0 1 18 6c0 13-18 24-18 24Z"></path><path d="M15 22c1.5-2 3.5-2 5 0m8 0c1.5-2 3.5-2 5 0M18 29c3 3 9 3 12 0"></path></svg></span><h2>Belum Ada Kucing Siap Adopsi</h2><p>Pasang iklan untuk membantu kucing menemukan rumah penuh kasih.</p><button type="button" class="btn adoption-empty-cta" onclick="addAd()">+ Pasang Iklan Pertama</button></div>`
+        return `<section class="adoption-tab" aria-label="Adopsi kucing"><div class="adoption-top-row"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Iklan</button></div><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>${emptyState}</div></section>`
       }
 
       const interactionWrites = new Set()

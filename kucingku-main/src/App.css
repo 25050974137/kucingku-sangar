@@ -4847,3 +4847,153 @@ body.native-app #ph {
   }
 }
 
+#prototype-root .adoption-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+#prototype-root .adoption-top-row .adoption-search {
+  min-width: 0;
+  min-height: 42px;
+  flex: 1 1 0;
+  margin: 0;
+  border-radius: 999px;
+}
+
+#prototype-root .adoption-top-row .adoption-search input {
+  height: 40px;
+}
+
+#prototype-root .adoption-top-row .adoption-add-button {
+  display: inline-flex;
+  width: auto;
+  min-height: 42px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+#prototype-root .adoption-category-filters {
+  box-sizing: border-box;
+  width: 100%;
+  flex-shrink: 0;
+  padding: 2px 14px 6px;
+}
+
+#prototype-root .adoption-category-filters .chip {
+  flex-shrink: 0;
+}
+
+#prototype-root .community-adoption-card {
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 0;
+}
+
+#prototype-root .adoption-photo {
+  height: 220px;
+  border-radius: 14px;
+}
+
+#prototype-root .adoption-card-content {
+  padding: 12px 14px 14px;
+}
+
+#prototype-root .adoption-name-row {
+  justify-content: space-between;
+}
+
+#prototype-root .adoption-empty {
+  width: 100%;
+}
+
+#prototype-root .adoption-empty[hidden] {
+  display: none !important;
+}
+
+#prototype-root .adoption-empty-card {
+  display: flex;
+  min-height: 280px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px solid #e8edf4;
+  border-radius: 18px;
+  background: #fff;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+#prototype-root .adoption-empty-icon {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: #fff1f2;
+  color: #e879a8;
+}
+
+#prototype-root .adoption-empty-icon svg {
+  width: 42px;
+  height: 42px;
+  overflow: visible;
+  fill: #ffe4e6;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+#prototype-root .adoption-empty-icon svg path + path {
+  fill: none;
+}
+
+#prototype-root .adoption-empty-card h2 {
+  margin: 0;
+  color: #172033;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+#prototype-root .adoption-empty-card p {
+  max-width: 280px;
+  margin: 8px 0 18px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#prototype-root .adoption-empty-cta {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #2563eb;
+  padding: 0 18px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#prototype-root .adoption-no-results {
+  border: 1px solid #e8edf4;
+  border-radius: 16px;
+  background: #fff;
+  padding: 24px 16px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
