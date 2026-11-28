@@ -54,6 +54,43 @@ export async function geocodePlace(query, signal) {
   return data.location
 }
 
+export async function fetchPetPlaces(
+  { latitude, longitude, radiusKm = 10, cityName = '' },
+  signal,
+) {
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  const radius = Number(radiusKm)
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -11.5 ||
+    lat > 6.5 ||
+    lon < 94.5 ||
+    lon > 141.5
+  ) {
+    throw new Error('Titik pencarian harus berada di wilayah Indonesia.')
+  }
+  if (!Number.isFinite(radius) || radius <= 0 || radius > 10) {
+    throw new Error('Jarak pencarian Klinik harus antara 0 dan 10 km.')
+  }
+
+  const data = await requestPlacesProxy(
+    {
+      action: 'places',
+      latitude: lat,
+      longitude: lon,
+      radiusKm: radius,
+      cityName: String(cityName ?? '').trim(),
+    },
+    signal,
+  )
+  if (!Array.isArray(data.elements)) {
+    throw new Error('Layanan pencarian Klinik tidak mengembalikan daftar tempat yang valid.')
+  }
+  return data
+}
+
 export async function loadFavoritePlaces() {
   const { data, error } = await database()
     .from('favorite_places')

@@ -2003,6 +2003,56 @@ body.native-app #ph {
   overflow-x: clip;
 }
 
+#prototype-root .clinic-search {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#prototype-root .clinic-search-field {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+#prototype-root .clinic-search-field input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#prototype-root .clinic-search-submit {
+  flex: 0 0 auto;
+}
+
+#prototype-root .clinic-control-row {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+#prototype-root .clinic-filters {
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow: visible;
+  white-space: normal;
+}
+
+#prototype-root .clinic-filter-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+
+#prototype-root .clinic-radius-filters {
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
 #prototype-root .clinic-map-wrap {
   width: 100%;
   max-width: 100%;

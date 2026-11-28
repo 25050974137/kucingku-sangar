@@ -25,7 +25,7 @@ import {
   sendDirectMessage,
   updateProfile,
 } from './services/supabase'
-import { geocodePlace, loadFavoritePlaces, loadPlaceReviews, requestPlacesProxy, saveFavoritePlace, removeFavoritePlace, addPlaceReview, searchPlaceSuggestions } from './services/places'
+import { fetchPetPlaces, geocodePlace, loadFavoritePlaces, loadPlaceReviews, requestPlacesProxy, saveFavoritePlace, removeFavoritePlace, addPlaceReview, searchPlaceSuggestions } from './services/places'
 import { cleanAiResponse, generateGeminiText } from './services/gemini'
 import 'leaflet/dist/leaflet.css'
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
@@ -2360,8 +2360,7 @@ function App() {
         state.clinicErrorStage = ''
         window.R()
         try {
-          const response = await requestPlacesProxy({
-            action: 'places',
+          const response = await fetchPetPlaces({
             latitude: center.latitude,
             longitude: center.longitude,
             radiusKm: clinicSearchRadiusKm,
@@ -3029,13 +3028,6 @@ function App() {
         state.clinicQuery = query
         state.clinicFilter = 'Semua'
         clinicLocationRequestId += 1
-        if (
-          state.clinicSuggestionQuery === query &&
-          state.clinicSuggestions?.length
-        ) {
-          window.clinicChooseSuggestion(0)
-          return
-        }
         clinicMapUserMoved = false
         clinicMapSelectedPlaceId = null
         clinicSuggestionRequestId += 1
@@ -3199,7 +3191,7 @@ function App() {
           <div class="clinic-result-main">
             <span class="clinic-result-icon ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}" aria-hidden="true">${categoryFor(place) === 'Petshop' ? '◇' : categoryFor(place) === 'Grooming' ? '⌁' : '+'}</span>
             <div class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><span class="tag clinic-category-badge ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}">${categoryFor(place)}</span><small>${Number(place.distanceKm || 0).toFixed(1)} km dari titik pencarian</small><small class="clinic-result-address">${clinicEscape(place.address || 'Alamat tidak dicantumkan di OpenStreetMap')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingHours ? `${place.openingStatus} · ${clinicEscape(place.openingHours)}` : 'Jam buka tidak tersedia'}</small></div>
-          </div><div class="clinic-result-actions"><button type="button" class="btn s o" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)">Lihat di Peta</button><button type="button" class="btn s clinic-result-route" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRouteOnMap(this.dataset.clinicId)">Rute ke Lokasi</button></div></article>`).join('')
+          </div><div class="clinic-result-actions"><button type="button" class="btn s o" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)">Lihat di Peta</button><button type="button" class="btn s clinic-result-route" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRouteOnMap(this.dataset.clinicId)">Rute di Peta</button></div></article>`).join('')
         const empty = !state.clinicLoading && !state.clinicError && !state.clinicLocating ? '<div class="clinic-empty">Belum ada data di area ini, coba perbesar jarak atau pindah lokasi.</div>' : ''
         return `<div class="clinic-screen">
           <div class="clinic-search" role="search">
