@@ -3240,7 +3240,7 @@ function App() {
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn s o community-message-button" aria-label="Buka pesan" onclick="openInbox()">Pesan</button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><div class="page-title-block"><h1>Komunitas</h1><p class="subtitle">Terhubung dengan sesama pecinta kucing &amp; layanan terdekat</p></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -3525,7 +3525,7 @@ function App() {
                 const avatar = cat.photo
                   ? `<img src="${clinicEscape(cat.photo)}" alt="" class="tracker-cat-photo">`
                   : `<span class="tracker-cat-initial" aria-hidden="true">${clinicEscape(String(cat.n || 'K').slice(0, 1).toUpperCase())}</span>`
-                return `<button type="button" class="tracker-cat-pill ${cat.trackingId === selectedCatId ? 'is-active' : ''}" aria-pressed="${cat.trackingId === selectedCatId}" onclick="selectTrackerCat('${clinicEscape(cat.trackingId)}')"><span class="tracker-cat-avatar">${avatar}</span><span>${clinicEscape(cat.n || 'Kucing')}</span></button>`
+                  return `<button type="button" class="tracker-cat-pill ${cat.trackingId === selectedCatId ? 'is-active' : ''}" aria-pressed="${cat.trackingId === selectedCatId}" onclick="selectTrackerCat('${clinicEscape(cat.trackingId)}')"><span class="tracker-cat-avatar">${avatar}</span><span class="tracker-cat-copy"><b>${clinicEscape(cat.n || 'Kucing')}</b><small>${clinicEscape(cat.r || 'Ras belum diisi')}</small></span></button>`
               })
               .join('')
           : '<button type="button" class="tracker-cat-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
@@ -3553,7 +3553,7 @@ function App() {
           : window.gps()
         return `<main class="tracker-page app-page">
           <header class="tracker-header page-header">
-            <h1>Lacak</h1>
+            <div class="page-title-block"><h1>Lacak</h1><p class="subtitle">Pantau lokasi dan zona aman kucingmu</p></div>
             <div class="seg tracker-mode-switch" role="group" aria-label="Mode pelacakan">
               <button type="button" class="chip ${mode === 'monitor' ? 'on' : ''}" aria-pressed="${mode === 'monitor'}" onclick="setTrackerTransmitterMode(false)">Pantau</button>
               <button type="button" class="chip ${mode === 'transmitter' ? 'on' : ''}" aria-pressed="${mode === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="setTrackerTransmitterMode(true)">Mode Kalung</button>
