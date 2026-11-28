@@ -968,10 +968,6 @@ body.native-app #ph {
   .clinic-search-field {
     flex-basis: 100%;
   }
-
-  .clinic-search > .btn {
-    flex: 1;
-  }
 }
 
 @media (max-width: 768px) {
@@ -1541,9 +1537,10 @@ body.native-app #ph {
 
 #prototype-root .clinic-search {
   display: flex;
+  width: 100%;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 7px;
+  gap: 0;
 }
 
 #prototype-root .clinic-clear-button {
@@ -1560,8 +1557,9 @@ body.native-app #ph {
 }
 
 #prototype-root .clinic-search-field {
+  width: 100%;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 100%;
 }
 
 #prototype-root .clinic-search-field input {
@@ -1595,12 +1593,6 @@ body.native-app #ph {
 
 #prototype-root .clinic-clear-button[hidden] {
   display: none;
-}
-
-#prototype-root .clinic-search-submit {
-  min-width: 54px;
-  min-height: 46px;
-  margin: 0;
 }
 
 #prototype-root .clinic-control-row {
@@ -1649,6 +1641,16 @@ body.native-app #ph {
   padding: 10px 12px;
   color: #9a3412;
   font-size: 12px;
+}
+
+#prototype-root .clinic-source-warning {
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  background: #fffbeb;
+  padding: 10px 12px;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 #prototype-root .clinic-error .btn {
@@ -2059,8 +2061,9 @@ body.native-app #ph {
 }
 
 #prototype-root .clinic-search-field {
+  width: 100%;
   min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 100%;
 }
 
 #prototype-root .clinic-search-field input {
@@ -2068,10 +2071,6 @@ body.native-app #ph {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-}
-
-#prototype-root .clinic-search-submit {
-  flex: 0 0 auto;
 }
 
 #prototype-root .clinic-control-row {
@@ -2480,14 +2479,6 @@ body.native-app #ph {
   min-height: 46px;
   border-radius: 14px;
   background: #fff;
-}
-
-#prototype-root .clinic-search-submit {
-  min-height: 44px;
-  border-radius: 999px;
-  background: #2563eb;
-  padding: 8px 16px;
-  box-shadow: none;
 }
 
 #prototype-root .clinic-control-row .clinic-filters {

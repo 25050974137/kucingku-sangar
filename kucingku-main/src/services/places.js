@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { fetchPetDirectoryByCity } from './gemini'
 
 function database() {
   if (!supabase) {
@@ -18,6 +19,46 @@ function isIndonesiaCoordinate(latitude, longitude) {
     lon >= 94.5 &&
     lon <= 141.5
   )
+}
+
+function distanceKm(first, second) {
+  const radians = (degrees) => (degrees * Math.PI) / 180
+  const latitudeDelta = radians(second.latitude - first.latitude)
+  const longitudeDelta = radians(second.longitude - first.longitude)
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(first.latitude)) *
+      Math.cos(radians(second.latitude)) *
+      Math.sin(longitudeDelta / 2) ** 2
+  return (6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine)))
+}
+
+function mapDirectoryPlace(place, center, radiusKm) {
+  const latitude = Number(place.latitude)
+  const longitude = Number(place.longitude)
+  const distance = distanceKm(center, { latitude, longitude })
+  if (!isIndonesiaCoordinate(latitude, longitude) || distance > radiusKm) return null
+
+  const categoryTag =
+    place.category === 'Klinik Hewan'
+      ? { amenity: 'veterinary' }
+      : place.category === 'Grooming'
+        ? { shop: 'pet_grooming' }
+        : { shop: 'pet' }
+  const idPart = place.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return {
+    type: 'node',
+    id: `gemini/${idPart}/${latitude.toFixed(5)}/${longitude.toFixed(5)}`,
+    lat: latitude,
+    lon: longitude,
+    distanceKm: distance,
+    tags: {
+      ...categoryTag,
+      name: place.name,
+      category: place.category,
+      'addr:full': place.address,
+    },
+  }
 }
 
 export async function requestPlacesProxy(payload, signal) {
@@ -106,23 +147,61 @@ export async function reverseGeocodePlace(latitude, longitude, signal) {
   if (!isIndonesiaCoordinate(lat, lon)) {
     throw new Error('Titik lokasi harus berada di wilayah Indonesia.')
   }
-  const data = await requestPlacesProxy(
-    { action: 'reverse', latitude: lat, longitude: lon, zoom: 14 },
-    signal,
-  )
-  const result = data.result
+  const photonUrl = new URL('https://photon.komoot.io/reverse')
+  photonUrl.searchParams.set('lat', String(lat))
+  photonUrl.searchParams.set('lon', String(lon))
+  photonUrl.searchParams.set('lang', 'id')
+  const [nominatimResult, photonResult] = await Promise.allSettled([
+    requestPlacesProxy(
+      { action: 'reverse', latitude: lat, longitude: lon, zoom: 14 },
+      signal,
+    ),
+    fetch(photonUrl, { headers: { Accept: 'application/json' }, signal }).then((response) => {
+      if (!response.ok) throw new Error(`Photon merespons HTTP ${response.status}.`)
+      return response.json()
+    }),
+  ])
+  if (signal?.aborted) throw new DOMException('Pencarian dibatalkan.', 'AbortError')
+  if (nominatimResult.status === 'rejected' && photonResult.status === 'rejected') {
+    throw new Error('Nominatim dan Photon tidak dapat menemukan nama area lokasi.')
+  }
+  if (nominatimResult.status === 'rejected') {
+    console.warn('Reverse geocoding Nominatim tidak tersedia.', nominatimResult.reason)
+  }
+  if (photonResult.status === 'rejected') {
+    console.warn('Reverse geocoding Photon tidak tersedia.', photonResult.reason)
+  }
+  const result = nominatimResult.status === 'fulfilled' ? nominatimResult.value.result : null
+  const photonFeature =
+    photonResult.status === 'fulfilled' ? photonResult.value.features?.[0] : null
+  const photonProperties = photonFeature?.properties ?? {}
   const address = result?.address ?? {}
   const cityName =
     address.city ||
     address.town ||
     address.municipality ||
+    address.city_district ||
+    address.district ||
     address.village ||
     address.county ||
     address.suburb ||
     address.state ||
+    photonProperties.city ||
+    photonProperties.town ||
+    photonProperties.municipality ||
+    photonProperties.district ||
+    photonProperties.suburb ||
+    photonProperties.locality ||
     ''
   return {
-    label: String(result?.display_name ?? '').trim(),
+    label: String(
+      result?.display_name ??
+        photonProperties.name ??
+        [photonProperties.street, photonProperties.city, photonProperties.state]
+          .filter(Boolean)
+          .join(', ') ??
+        '',
+    ).trim(),
     cityName: String(cityName).trim(),
   }
 }
@@ -148,20 +227,97 @@ export async function fetchPetPlaces(
     throw new Error('Jarak pencarian Klinik harus antara 0 dan 10 km.')
   }
 
-  const data = await requestPlacesProxy(
-    {
-      action: 'places',
-      latitude: lat,
-      longitude: lon,
-      radiusKm: radius,
-      cityName: String(cityName ?? '').trim(),
-    },
-    signal,
-  )
-  if (!Array.isArray(data.elements)) {
-    throw new Error('Layanan pencarian Klinik tidak mengembalikan daftar tempat yang valid.')
+  const center = { latitude: lat, longitude: lon }
+  const areaName = String(cityName ?? '').trim()
+  const [osmResult, directoryResult] = await Promise.allSettled([
+    requestPlacesProxy(
+      {
+        action: 'places',
+        latitude: lat,
+        longitude: lon,
+        radiusKm: radius,
+        cityName: areaName,
+      },
+      signal,
+    ),
+    fetchPetDirectoryByCity(areaName, lat, lon, signal),
+  ])
+  if (signal?.aborted) throw new DOMException('Pencarian dibatalkan.', 'AbortError')
+
+  const sourceErrors = []
+  let osmElements = []
+  if (osmResult.status === 'fulfilled') {
+    if (!Array.isArray(osmResult.value.elements)) {
+      sourceErrors.push('OpenStreetMap mengembalikan daftar tempat yang tidak valid.')
+    } else {
+      osmElements = osmResult.value.elements
+    }
+  } else {
+    sourceErrors.push(
+      osmResult.reason instanceof Error
+        ? `OpenStreetMap: ${osmResult.reason.message}`
+        : 'OpenStreetMap tidak tersedia.',
+    )
   }
-  return data
+
+  let directoryElements = []
+  if (directoryResult.status === 'fulfilled') {
+    directoryElements = directoryResult.value
+      .map((place) => mapDirectoryPlace(place, center, radius))
+      .filter(Boolean)
+  } else {
+    sourceErrors.push(
+      directoryResult.reason instanceof Error
+        ? `Gemini Search: ${directoryResult.reason.message}`
+        : 'Gemini Search tidak tersedia.',
+    )
+  }
+  if (sourceErrors.length === 2) {
+    throw new Error(sourceErrors.join(' '))
+  }
+
+  const uniqueElements = []
+  const knownIds = new Set()
+  for (const element of [...osmElements, ...directoryElements]) {
+    const latitude = Number(element.lat ?? element.center?.lat)
+    const longitude = Number(element.lon ?? element.center?.lon)
+    if (!isIndonesiaCoordinate(latitude, longitude)) continue
+    const distance = distanceKm(center, { latitude, longitude })
+    if (distance > radius) continue
+    const name = String(element.tags?.name ?? '').trim().toLocaleLowerCase('id-ID')
+    const id = `${element.type}/${element.id}`
+    if (knownIds.has(id)) continue
+    knownIds.add(id)
+    const duplicate = name && uniqueElements.some((existing) => {
+      const existingName = String(existing.tags?.name ?? '').trim().toLocaleLowerCase('id-ID')
+      return (
+        name === existingName &&
+        distanceKm(
+          { latitude, longitude },
+          {
+            latitude: Number(existing.lat ?? existing.center?.lat),
+            longitude: Number(existing.lon ?? existing.center?.lon),
+          },
+        ) <= 0.2
+      )
+    })
+    if (duplicate) continue
+    uniqueElements.push({ ...element, distanceKm: distance })
+  }
+  uniqueElements.sort((a, b) => a.distanceKm - b.distanceKm)
+
+  if (sourceErrors.length) {
+    console.warn('Sebagian sumber pencarian Klinik tidak tersedia.', sourceErrors)
+  }
+  return {
+    elements: uniqueElements.slice(0, 12),
+    cached: osmResult.status === 'fulfilled' && Boolean(osmResult.value.cached),
+    warnings: sourceErrors,
+    sources: {
+      overpassAndPhoton: osmResult.status === 'fulfilled',
+      geminiSearch: directoryResult.status === 'fulfilled',
+    },
+  }
 }
 
 export async function loadFavoritePlaces() {

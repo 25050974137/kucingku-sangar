@@ -141,3 +141,100 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
   }
   return cleanedText
 }
+
+export async function fetchPetDirectoryByCity(areaName, latitude, longitude, signal) {
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY
+  if (!apiKey) {
+    throw new Error('Kunci Gemini belum tersedia untuk pencarian direktori Klinik.')
+  }
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -11.5 ||
+    lat > 6.5 ||
+    lon < 94.5 ||
+    lon > 141.5
+  ) {
+    throw new Error('Koordinat direktori Klinik tidak valid.')
+  }
+
+  const locationName = String(areaName ?? '').trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
+  const response = await requestGeminiModel(
+    'gemini-3.5-flash-lite',
+    apiKey,
+    {
+      contents: [{
+        role: 'user',
+        parts: [{
+          text: `Gunakan Google Search Grounding untuk mencari tempat usaha nyata yang masih beroperasi di sekitar ${locationName}, Indonesia, berpusat pada koordinat ${lat}, ${lon}. Cari 8 sampai 12 tempat yang beragam dari klinik hewan, petshop, dan grooming. Jangan mengarang nama, alamat, atau koordinat; hanya sertakan tempat yang dapat diverifikasi melalui hasil pencarian. Koordinat harus berupa latitude dan longitude tempat tersebut, bukan pusat kota. Alamat harus menyebut jalan bila tersedia. Jika suatu tempat atau koordinat tidak dapat diverifikasi, jangan sertakan. Kembalikan hanya JSON dengan bentuk {"places":[{"name":"...","category":"Klinik Hewan|Petshop|Grooming","latitude":-7.2,"longitude":112.7,"address":"..."}]}.`,
+        }],
+      }],
+      tools: [{ google_search: {} }],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+      },
+    },
+    signal,
+  )
+
+  let payload
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error('Direktori Gemini menerima respons yang tidak dapat dibaca.')
+  }
+  if (!response.ok) {
+    throw getApiError(response.status, payload?.error?.message)
+  }
+
+  const text = payload?.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text)
+    .filter((part) => typeof part === 'string')
+    .join('')
+    .trim()
+  if (!text) {
+    throw new Error('Gemini tidak mengembalikan direktori tempat yang dapat dibaca.')
+  }
+
+  let directory
+  try {
+    directory = JSON.parse(text)
+  } catch {
+    throw new Error('Gemini mengembalikan direktori dengan format JSON yang tidak valid.')
+  }
+  if (!Array.isArray(directory?.places)) {
+    throw new Error('Gemini tidak mengembalikan daftar tempat yang valid.')
+  }
+
+  const categories = new Set(['Klinik Hewan', 'Petshop', 'Grooming'])
+  return directory.places
+    .filter((place) => {
+      const placeLatitude = Number(place?.latitude)
+      const placeLongitude = Number(place?.longitude)
+      return (
+        typeof place?.name === 'string' &&
+        place.name.trim() &&
+        categories.has(place.category) &&
+        typeof place.address === 'string' &&
+        place.address.trim() &&
+        Number.isFinite(placeLatitude) &&
+        Number.isFinite(placeLongitude) &&
+        placeLatitude >= -11.5 &&
+        placeLatitude <= 6.5 &&
+        placeLongitude >= 94.5 &&
+        placeLongitude <= 141.5
+      )
+    })
+    .slice(0, 12)
+    .map((place) => ({
+      name: place.name.trim(),
+      category: place.category,
+      latitude: Number(place.latitude),
+      longitude: Number(place.longitude),
+      address: place.address.trim(),
+    }))
+}
