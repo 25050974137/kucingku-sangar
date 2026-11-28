@@ -646,6 +646,8 @@ function emptyLegacyData(state) {
   state.ad = []
   state.ap = []
   state.applications = []
+  state.adoptionFilter = 'Semua'
+  state.adoptionQuery = ''
   state.cl = []
   state.clSearch = ''
   state.bud = 0
@@ -3145,9 +3147,153 @@ function App() {
         }
         state.applications.push({ petName: name, applicant, phone, reason, createdAt: new Date().toISOString() })
         if (!state.ap.includes(name)) state.ap.push(name)
+        saveState(state)
         window.cl_()
         window.R()
         window.toast('Pengajuan adopsi terkirim.')
+      }
+      window.adoptionPhoto = (input) => {
+        window.proc(input.files?.[0], (photo) => {
+          window.__kkAdoptionPhoto = photo
+          const preview = document.querySelector('#ad-photo-preview')
+          if (preview) preview.innerHTML = `<img src="${escapeHtml(photo)}" alt="Pratinjau foto kucing">`
+          const remove = document.querySelector('#ad-photo-remove')
+          if (remove) remove.hidden = false
+        })
+        input.value = ''
+      }
+      window.removeAdoptionPhoto = () => {
+        window.__kkAdoptionPhoto = null
+        const preview = document.querySelector('#ad-photo-preview')
+        if (preview) preview.innerHTML = '<span>Pilih foto untuk melihat pratinjau</span>'
+        const remove = document.querySelector('#ad-photo-remove')
+        if (remove) remove.hidden = true
+      }
+      const adoptionCategories = ['Semua', 'Tersedia', 'Jantan', 'Betina', 'Sudah Teradopsi']
+      window.adoptionSetFilter = (filter) => {
+        if (!adoptionCategories.includes(filter)) return
+        state.adoptionFilter = filter
+        window.R()
+      }
+      window.adoptionSearchChanged = (input) => {
+        state.adoptionQuery = input.value
+        const query = state.adoptionQuery.trim().toLocaleLowerCase('id-ID')
+        let visibleCount = 0
+        document.querySelectorAll('#adoption-list .community-adoption-card').forEach((card) => {
+          const matches = card.dataset.categoryMatch === 'true' &&
+            (!query || card.dataset.search.includes(query))
+          card.hidden = !matches
+          if (matches) visibleCount += 1
+        })
+        const emptyState = document.querySelector('#adoption-search-empty')
+        if (emptyState) emptyState.hidden = visibleCount > 0
+      }
+      window.adoptionToggleStatus = (index) => {
+        const adoption = state.ad[index]
+        if (!adoption?.[5]) return
+        const adopted = adoption[7] === 1 || adoption[7] === true || adoption[7] === '1'
+        adoption[7] = adopted ? 0 : 1
+        saveState(state)
+        window.R()
+      }
+      window.adoptionDelete = (index) => {
+        if (!state.ad[index]?.[5]) return
+        state.ad.splice(index, 1)
+        saveState(state)
+        window.R()
+        window.toast('Iklan adopsi dihapus.')
+      }
+      window.addAd = () => {
+        window.__kkAdoptionPhoto = null
+        window.open_(
+          `<form class="adoption-form" onsubmit="event.preventDefault();adoptionSubmit()"><h2>Pasang Iklan Adopsi</h2><label for="adoption-name">Nama kucing</label><input id="adoption-name" maxlength="60" required placeholder="Contoh: Mochi"><div class="adoption-form-grid"><div><label for="adoption-breed">Ras</label><select id="adoption-breed"><option>Domestik</option><option>Persia</option><option>Anggora</option><option>Lainnya</option></select></div><div><label for="adoption-age">Usia</label><input id="adoption-age" maxlength="30" placeholder="Contoh: 6 Bulan"></div></div><label for="adoption-location">Kota/Lokasi</label><input id="adoption-location" maxlength="80" placeholder="Contoh: Surabaya"><label for="adoption-gender">Jenis kelamin</label><select id="adoption-gender"><option>Jantan</option><option>Betina</option></select><label for="adoption-health">Kondisi kesehatan</label><input id="adoption-health" maxlength="120" placeholder="Contoh: Sehat"><div class="adoption-form-checks"><label><input id="adoption-vaccinated" type="checkbox"> Sudah vaksin</label><label><input id="adoption-sterilized" type="checkbox"> Steril</label></div><label for="adoption-description">Deskripsi singkat</label><textarea id="adoption-description" maxlength="300" rows="3" placeholder="Ceritakan sifat dan kebutuhan kucing"></textarea><label>Foto kucing</label><div class="adoption-photo-field"><div class="upv adoption-photo-preview" id="ad-photo-preview"><span>Pilih foto untuk melihat pratinjau</span></div><label class="btn o s adoption-photo-picker">Pilih foto<input type="file" accept="image/*" capture="environment" onchange="adoptionPhoto(this)"></label><button type="button" class="btn s d adoption-photo-remove" id="ad-photo-remove" hidden onclick="removeAdoptionPhoto()">Hapus foto</button></div><button class="btn w adoption-submit" type="submit">Pasang Iklan Adopsi</button></form>`,
+        )
+      }
+      window.adoptionSubmit = () => {
+        const name = document.querySelector('#adoption-name')?.value?.trim()
+        if (!name) {
+          window.toast('Nama kucing wajib diisi.')
+          return
+        }
+        const health = [
+          document.querySelector('#adoption-health')?.value?.trim(),
+          document.querySelector('#adoption-vaccinated')?.checked ? 'Sudah Vaksin' : '',
+          document.querySelector('#adoption-sterilized')?.checked ? 'Steril' : '',
+        ].filter(Boolean).join(' · ')
+        state.ad.unshift([
+          name,
+          document.querySelector('#adoption-breed')?.value || 'Domestik',
+          document.querySelector('#adoption-age')?.value?.trim() || 'Belum diketahui',
+          document.querySelector('#adoption-location')?.value?.trim() || 'Lokasi belum dicantumkan',
+          health || 'Belum dicantumkan',
+          1,
+          window.__kkAdoptionPhoto,
+          0,
+          document.querySelector('#adoption-gender')?.value || '',
+          document.querySelector('#adoption-description')?.value?.trim() || '',
+        ])
+        window.__kkAdoptionPhoto = null
+        saveState(state)
+        window.cl_()
+        window.R()
+        window.toast('Iklan adopsi berhasil dipasang.')
+      }
+      window.apply = (name) => {
+        const safeName = escapeHtml(name)
+        window.open_(
+          `<form class="adoption-form adoption-application-form" onsubmit="event.preventDefault();submitAdoption(document.querySelector('#ap_name').dataset.petName)"><h2>Ajukan adopsi · ${safeName}</h2><label for="ap_name">Nama lengkap</label><input id="ap_name" data-pet-name="${safeName}" required><label for="ap_phone">No. HP</label><input id="ap_phone" type="tel" required><label for="ap_reason">Alasan ingin mengadopsi</label><textarea id="ap_reason" rows="3" required></textarea><button class="btn w adoption-submit" type="submit">Kirim Pengajuan</button></form>`,
+        )
+      }
+      window.adopt = () => {
+        const activeFilter = adoptionCategories.includes(state.adoptionFilter)
+          ? state.adoptionFilter
+          : 'Semua'
+        const query = String(state.adoptionQuery ?? '')
+        const chips = adoptionCategories.map((category) =>
+          `<button type="button" class="chip ${activeFilter === category ? 'on' : ''}" aria-pressed="${activeFilter === category}" onclick="adoptionSetFilter('${category}')">${category}</button>`,
+        ).join('')
+        const normalizedQuery = query.trim().toLocaleLowerCase('id-ID')
+        let visibleCount = 0
+        const adoptions = state.ad.map((adoption, index) => {
+          const name = String(adoption[0] ?? 'Kucing')
+          const breed = String(adoption[1] ?? 'Domestik')
+          const age = String(adoption[2] ?? 'Belum diketahui')
+          const location = String(adoption[3] ?? 'Lokasi belum dicantumkan')
+          const health = String(adoption[4] ?? '')
+          const gender = String(adoption[8] ?? '')
+          const adopted = adoption[7] === 1 || adoption[7] === true || adoption[7] === '1'
+          const own = Boolean(adoption[5])
+          const owner = own ? state.name || 'Iklan Anda' : adoption.ownerName || adoption.authorName || 'Pengguna Komunitas'
+          const photo = typeof adoption[6] === 'string' && adoption[6].startsWith('data:image/')
+            ? `<img src="${escapeHtml(adoption[6])}" alt="Foto ${escapeHtml(name)}">`
+            : `<span class="adoption-photo-fallback" aria-hidden="true">${escapeHtml(name.trim().slice(0, 1).toLocaleUpperCase('id-ID'))}</span>`
+          const healthTags = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => /vaksin|steril/i.test(tag))
+          const otherHealthDetails = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => !/vaksin|steril/i.test(tag))
+          const description = String(adoption[9] ?? '').trim() || otherHealthDetails.join(' · ') || 'Informasi kesehatan belum dicantumkan.'
+          const searchText = [name, breed, age, location].join(' ').toLocaleLowerCase('id-ID')
+          const categoryMatch =
+            activeFilter === 'Semua' ||
+            (activeFilter === 'Tersedia' && !adopted) ||
+            (activeFilter === 'Sudah Teradopsi' && adopted) ||
+            (activeFilter === 'Jantan' && gender === 'Jantan') ||
+            (activeFilter === 'Betina' && gender === 'Betina')
+          const isVisible = categoryMatch && (!normalizedQuery || searchText.includes(normalizedQuery))
+          if (isVisible) visibleCount += 1
+          const status = adopted
+            ? '<span class="adoption-status adoption-status--adopted">Teradopsi</span>'
+            : '<span class="adoption-status">Tersedia</span>'
+          const genderBadge = gender
+            ? `<span class="adoption-gender ${gender === 'Betina' ? 'adoption-gender--female' : ''}">${escapeHtml(gender)}</span>`
+            : ''
+          const healthMarkup = healthTags.map((tag) => `<span class="adoption-health-tag">${escapeHtml(tag)}</span>`).join('')
+          const actions = own
+            ? `<button type="button" class="btn s adoption-status-toggle" onclick="adoptionToggleStatus(${index})">${adopted ? 'Tandai Tersedia' : 'Tandai Teradopsi'}</button><button type="button" class="adoption-delete" aria-label="Hapus iklan ${escapeHtml(name)}" title="Hapus iklan" onclick="adoptionDelete(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>`
+            : adopted
+              ? '<span class="adoption-unavailable">Sudah menemukan rumah</span>'
+              : `<button type="button" class="btn s adoption-apply" data-pet-name="${escapeHtml(name)}" onclick="apply(this.dataset.petName)">Ajukan Adopsi</button>`
+          return `<article class="community-adoption-card" data-category-match="${categoryMatch}" data-search="${escapeHtml(searchText)}" ${isVisible ? '' : 'hidden'}><div class="adoption-photo">${photo}${status}</div><div class="adoption-card-content"><div class="adoption-name-row"><h2>${escapeHtml(name)}</h2>${genderBadge}</div><div class="adoption-metadata">${escapeHtml(breed)} <span>•</span> ${escapeHtml(age)} <span>•</span> ${escapeHtml(location)}</div>${healthMarkup ? `<div class="adoption-health-tags">${healthMarkup}</div>` : ''}<p class="adoption-description">${escapeHtml(description)}</p><footer class="adoption-card-footer"><span class="adoption-owner">${escapeHtml(owner)}</span><div class="adoption-card-actions">${actions}</div></footer></div></article>`
+        }).join('')
+        return `<section class="adoption-tab" aria-label="Adopsi kucing"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Pasang Iklan Adopsi</button><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="empty adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>Tidak ada iklan adopsi yang cocok dengan pencarian atau filter ini.</div></section>`
       }
 
       const interactionWrites = new Set()
