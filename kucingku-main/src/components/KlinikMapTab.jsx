@@ -8,6 +8,20 @@ const GPS_CURRENT_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumA
 const GPS_WATCH_OPTIONS = { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
 const noop = () => {}
 const LAST_COORDS_KEY = 'kucingku_last_coords'
+const PLACE_MARKER_ICONS = {
+  'Klinik Hewan': {
+    className: 'clinic',
+    svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="currentColor"/></svg>',
+  },
+  Petshop: {
+    className: 'petshop',
+    svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 13H4L5 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="13" r="1" fill="currentColor"/><circle cx="12" cy="11.5" r="1" fill="currentColor"/><circle cx="15" cy="13" r="1" fill="currentColor"/><path d="M9.5 16.3c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2c0 .8-.7 1.2-1.4 1.2h-2.2c-.7 0-1.4-.4-1.4-1.2Z" fill="currentColor"/></svg>',
+  },
+  Grooming: {
+    className: 'grooming',
+    svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="17" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8.2 8.2 11.3 11.3M8.2 15.8 19.5 4.5M13 11l-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  },
+}
 
 function isValidLocation(location) {
   const lat = Number(location?.lat)
@@ -119,17 +133,7 @@ function localPlacesFor(center) {
     .slice(0, 12)
 }
 
-function googleMapsDirectionsUrl(origin, place) {
-  const params = new URLSearchParams({
-    api: '1',
-    origin: `${origin.lat},${origin.lon}`,
-    destination: `${place.lat},${place.lon}`,
-    travelmode: 'driving',
-  })
-  return `https://www.google.com/maps/dir/?${params.toString()}`
-}
-
-function popupContent(place, onRoute, directionsUrl) {
+function popupContent(place, onRoute) {
   const content = document.createElement('div')
   const name = document.createElement('strong')
   name.textContent = place.name
@@ -140,18 +144,9 @@ function popupContent(place, onRoute, directionsUrl) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'clinic-tab-popup-route'
-  button.textContent = 'Rute di Peta'
+  button.textContent = 'Rute'
   button.addEventListener('click', onRoute)
-  const navigationLink = document.createElement('a')
-  navigationLink.className = 'clinic-tab-popup-navigation'
-  navigationLink.href = directionsUrl
-  navigationLink.target = '_blank'
-  navigationLink.rel = 'noopener noreferrer'
-  navigationLink.textContent = '➤ Navigasi'
-  const actions = document.createElement('div')
-  actions.className = 'clinic-tab-popup-actions'
-  actions.append(button, navigationLink)
-  content.append(name, category, address, actions)
+  content.append(name, category, address, button)
   return content
 }
 
@@ -160,7 +155,8 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
   const mapElementRef = useRef(null)
   const mapRef = useRef(null)
   const markerLayerRef = useRef(null)
-  const routeLineRef = useRef(null)
+  const routeLayerRef = useRef(null)
+  const routeRequestRef = useRef(0)
   const requestRef = useRef(null)
   const watchIdRef = useRef(null)
   const fallbackTimerRef = useRef(null)
@@ -458,12 +454,12 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
     mapRef.current = map
     window.requestAnimationFrame(() => map.invalidateSize({ pan: false }))
     return () => {
-      routeLineRef.current?.remove()
+      routeLayerRef.current?.remove()
       markerLayerRef.current?.clearLayers()
       map.remove()
       markerLayerRef.current = null
       mapRef.current = null
-      routeLineRef.current = null
+      routeLayerRef.current = null
     }
   }, [])
 
@@ -495,26 +491,36 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
 
   const drawRoute = useCallback(async (place) => {
     const origin = userLocation ?? activeCenter
+    const requestId = routeRequestRef.current + 1
+    routeRequestRef.current = requestId
+    mapElementRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    routeLayerRef.current?.remove()
+    routeLayerRef.current = null
+
     const directDistanceKm = distanceKm(origin, { lat: place.lat, lon: place.lon })
     const directLine = [
       [origin.lat, origin.lon],
       [place.lat, place.lon],
     ]
     setRoute({
-      placeId: place.id,
+      placeName: place.name,
       coordinates: directLine,
-      distanceKm: directDistanceKm * 1.3,
-      durationMinutes: Math.max(1, Math.round((directDistanceKm * 1.3 * 60) / 25)),
+      distanceKm: directDistanceKm,
+      durationMinutes: Math.max(1, Math.round((directDistanceKm / 30) * 60)),
       fallback: true,
     })
     const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000)
+    const timeoutId = window.setTimeout(() => controller.abort(), 6000)
+    const routeSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(6000)
+        : controller.signal
     try {
       const url =
         `https://router.project-osrm.org/route/v1/driving/` +
         `${origin.lon},${origin.lat};${place.lon},${place.lat}` +
         '?overview=full&geometries=geojson'
-      const response = await fetch(url, { signal: controller.signal })
+      const response = await fetch(url, { signal: routeSignal })
       if (!response.ok) throw new Error(`Layanan rute merespons HTTP ${response.status}.`)
       const result = await response.json()
       const routeResult = result.routes?.[0]
@@ -525,15 +531,16 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
       if (!Number.isFinite(routeResult.distance) || !Number.isFinite(routeResult.duration)) {
         throw new Error('Estimasi rute yang diterima tidak valid.')
       }
+      if (routeRequestRef.current !== requestId) return
       setRoute({
-        placeId: place.id,
+        placeName: place.name,
         coordinates: coordinates.map(([lon, lat]) => [lat, lon]),
         distanceKm: routeResult.distance / 1000,
         durationMinutes: Math.max(1, Math.round(routeResult.duration / 60)),
         fallback: false,
       })
     } catch (error) {
-      if (error?.name !== 'AbortError') {
+      if (routeRequestRef.current === requestId && error?.name !== 'AbortError') {
         console.error('Rute jalan Klinik tidak dapat dimuat.', error)
       }
     } finally {
@@ -573,9 +580,10 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
     }
 
     for (const place of visiblePlaces) {
+      const markerIcon = PLACE_MARKER_ICONS[place.category] ?? PLACE_MARKER_ICONS['Klinik Hewan']
       const icon = L.divIcon({
-        className: 'clinic-tab-place-marker',
-        html: '<span aria-hidden="true"></span>',
+        className: `clinic-tab-place-marker clinic-tab-place-marker--${markerIcon.className}`,
+        html: `<span class="clinic-tab-place-pin" aria-hidden="true">${markerIcon.svg}</span>`,
         iconSize: [28, 38],
         iconAnchor: [14, 36],
       })
@@ -583,34 +591,30 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
         icon,
         title: `${place.name} · ${place.category}`,
       }).addTo(markerLayer)
-      const origin = userLocation ?? activeCenter
-      marker.bindPopup(
-        popupContent(
-          place,
-          () => void drawRoute(place),
-          googleMapsDirectionsUrl(origin, place),
-        ),
-      )
+      marker.bindPopup(popupContent(place, () => void drawRoute(place)))
     }
 
-    routeLineRef.current?.remove()
-    routeLineRef.current = null
+    routeLayerRef.current?.remove()
+    routeLayerRef.current = null
     if (route?.coordinates?.length > 1) {
-      routeLineRef.current = L.polyline(route.coordinates, {
+      routeLayerRef.current = L.polyline(route.coordinates, {
         color: '#2563eb',
         weight: 5,
         opacity: 0.9,
-        dashArray: route.fallback ? '8 10' : null,
       }).addTo(map)
-      const bounds = routeLineRef.current.getBounds()
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16, animate: true })
+      map.fitBounds(routeLayerRef.current.getBounds(), { padding: [36, 36] })
     }
   }, [visiblePlaces, userLocation, activeCenter, route, drawRoute])
+
+  const clearRoute = () => {
+    routeRequestRef.current += 1
+    setRoute(null)
+  }
 
   const returnToUserLocation = () => {
     searchTextRef.current = ''
     setSearchText('')
-    setRoute(null)
+    clearRoute()
     setActiveCenter(userLocation)
     mapRef.current?.flyTo([userLocation.lat, userLocation.lon], 15, { duration: 0.6 })
     startGpsTracking()
@@ -630,7 +634,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
             const value = event.target.value
             searchTextRef.current = value
             setSearchText(value)
-            setRoute(null)
+            clearRoute()
             if (!value.trim()) setActiveCenter(userLocationRef.current)
           }}
           placeholder="Cari kota atau alamat..."
@@ -644,7 +648,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
             onClick={() => {
               searchTextRef.current = ''
               setSearchText('')
-              setRoute(null)
+              clearRoute()
               setActiveCenter(userLocationRef.current)
             }}
           >
@@ -677,6 +681,11 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
           role="application"
           aria-label="Peta klinik hewan, petshop, dan grooming"
         />
+        <div className="clinic-tab-legend" aria-label="Legenda kategori peta">
+          <span><i className="clinic-tab-legend-dot clinic-tab-legend-dot--clinic" />Klinik</span>
+          <span><i className="clinic-tab-legend-dot clinic-tab-legend-dot--petshop" />Petshop</span>
+          <span><i className="clinic-tab-legend-dot clinic-tab-legend-dot--grooming" />Grooming</span>
+        </div>
         <button
           type="button"
           className="clinic-tab-locate"
@@ -695,7 +704,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
       {route && (
         <div className="clinic-tab-route-banner" role="status">
           <div>
-            <strong>Rute ke {visiblePlaces.find((place) => place.id === route.placeId)?.name ?? 'tujuan'}</strong>
+            <strong>Rute ke {route.placeName}</strong>
             <span>
               {route.fallback ? 'Perkiraan ' : ''}
               {route.distanceKm.toFixed(1)} km · {route.durationMinutes} menit
@@ -704,7 +713,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
           <button
             type="button"
             aria-label="Tutup rute"
-            onClick={() => setRoute(null)}
+            onClick={clearRoute}
           >
             ×
           </button>
@@ -729,23 +738,9 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
             </div>
             <h3>{place.name}</h3>
             <p>{place.address}</p>
-            <div className="clinic-tab-card-actions">
-              <button type="button" className="clinic-tab-route" onClick={() => void drawRoute(place)}>
-                Rute di Peta
-              </button>
-              <a
-                className="clinic-tab-navigation"
-                href={googleMapsDirectionsUrl(userLocation ?? activeCenter, place)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" />
-                  <path d="m9 9 6-2-2 6-1-3-3-1Z" />
-                </svg>
-                Navigasi
-              </a>
-            </div>
+            <button type="button" className="clinic-tab-route" onClick={() => void drawRoute(place)}>
+              Rute
+            </button>
           </article>
         ))}
       </div>

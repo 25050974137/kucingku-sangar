@@ -827,6 +827,52 @@
   display: none !important;
 }
 
+#prototype-root .clinic-tab-legend {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  max-width: calc(100% - 72px);
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 7px 9px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  pointer-events: none;
+}
+
+#prototype-root .clinic-tab-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #334155;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+#prototype-root .clinic-tab-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+#prototype-root .clinic-tab-legend-dot--clinic {
+  background: #ef4444;
+}
+
+#prototype-root .clinic-tab-legend-dot--petshop {
+  background: #f59e0b;
+}
+
+#prototype-root .clinic-tab-legend-dot--grooming {
+  background: #8b5cf6;
+}
+
 #prototype-root .clinic-tab-locate {
   position: absolute;
   right: 10px;
@@ -902,41 +948,43 @@
   }
 }
 
-#prototype-root .clinic-tab-place-marker span {
+#prototype-root .clinic-tab-place-pin {
   position: relative;
-  display: block;
-  width: 22px;
-  height: 30px;
+  display: grid;
+  width: 28px;
+  height: 32px;
+  place-items: center;
   border: 2px solid #fff;
-  border-radius: 50% 50% 50% 2px;
-  background: #2563eb;
+  border-radius: 50% 50% 50% 3px;
   box-shadow: 0 2px 7px rgba(15, 23, 42, 0.35);
   transform: rotate(-45deg);
 }
 
-#prototype-root .clinic-tab-place-marker span::after {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fff;
-  content: "";
-  transform: translate(-50%, -50%);
+#prototype-root .clinic-tab-place-marker--clinic .clinic-tab-place-pin {
+  background: #ef4444;
 }
 
-#prototype-root .clinic-tab-popup-actions,
-#prototype-root .clinic-tab-card-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+#prototype-root .clinic-tab-place-marker--petshop .clinic-tab-place-pin {
+  background: #f59e0b;
+}
+
+#prototype-root .clinic-tab-place-marker--grooming .clinic-tab-place-pin {
+  background: #8b5cf6;
+}
+
+#prototype-root .clinic-tab-place-pin svg {
+  width: 15px;
+  height: 15px;
+  overflow: visible;
+  color: #fff;
+  transform: rotate(45deg);
 }
 
 #prototype-root .clinic-tab-popup-route {
+  display: block;
   width: 100%;
   min-height: 40px;
-  margin: 0;
+  margin-top: 8px;
   border: 0;
   border-radius: 999px;
   background: #2563eb;
@@ -946,21 +994,6 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-}
-
-#prototype-root .clinic-tab-popup-navigation {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  background: #eff6ff;
-  padding: 8px 10px;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: none;
 }
 
 #prototype-root .clinic-tab-route-banner {
@@ -1115,38 +1148,8 @@
   cursor: pointer;
 }
 
-#prototype-root .clinic-tab-navigation {
-  display: flex;
-  min-width: 0;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  background: #eff6ff;
-  padding: 8px 10px;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-#prototype-root .clinic-tab-navigation svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
 #prototype-root .clinic-tab-route:focus-visible,
-#prototype-root .clinic-tab-navigation:focus-visible,
 #prototype-root .clinic-tab-popup-route:focus-visible,
-#prototype-root .clinic-tab-popup-navigation:focus-visible,
 #prototype-root .clinic-tab-route-banner button:focus-visible,
 #prototype-root .clinic-tab-locate:focus-visible,
 #prototype-root .clinic-tab-clear:focus-visible,
