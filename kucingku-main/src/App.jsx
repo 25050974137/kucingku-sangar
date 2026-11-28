@@ -1831,11 +1831,12 @@ function App() {
       window.clin = () => '<div id="clinic-map-tab-root"></div>'
       window.communitySetTab = (index) => {
         if (!Number.isInteger(index) || index < 0 || index > 2) return
+        if (!Array.isArray(state.sub)) state.sub = [0, 0, 0]
         state.sub[1] = index
         window.R()
       }
       window.com = () => {
-        const selected = Math.min(2, Math.max(0, Number(state.sub[1]) || 0))
+        const selected = Math.min(2, Math.max(0, Number(state.sub?.[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
         const labels = ['Feed', 'Adopsi', 'Klinik']
         const tabs = labels
@@ -1844,7 +1845,10 @@ function App() {
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
+        const panel = typeof panels[selected] === 'function'
+          ? panels[selected]()
+          : '<div class="empty">Konten komunitas belum tersedia.</div>'
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -2415,8 +2419,12 @@ function App() {
       }
 
       window.R = (...args) => {
+        if (!Array.isArray(state.fp)) state.fp = []
+        if (!Array.isArray(state.stories)) state.stories = []
+        if (!Array.isArray(state.ad)) state.ad = []
+        if (!Array.isArray(state.sub)) state.sub = [0, 0, 0]
         state.fp.forEach((post) => {
-          if (!post.__rowId) post.__rowId = crypto.randomUUID()
+          if (post && typeof post === 'object' && !post.__rowId) post.__rowId = crypto.randomUUID()
         })
         if (
           state.trackerNavigationActive &&
@@ -2889,13 +2897,23 @@ function App() {
           "'": '&#39;',
         })[character])
       const storyList = () =>
-        state.stories
+        (Array.isArray(state.stories) ? state.stories : [])
           .filter((story) => {
+            if (!story || typeof story !== 'object') return false
             const created = Date.parse(story.createdAt)
             return Number.isFinite(created) && created <= Date.now() && Date.now() - created < 86400000
           })
           .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       const expandedFeedCaptions = new Set()
+      const formatFeedPostTime = (value) => {
+        const timestamp = typeof value === 'number' ? value : Date.parse(value)
+        if (!Number.isFinite(timestamp)) return 'Baru saja'
+        const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60000))
+        if (minutes < 1) return 'Baru saja'
+        if (minutes < 60) return `${minutes} mnt lalu`
+        if (minutes < 1440) return `${Math.floor(minutes / 60)} jam lalu`
+        return `${Math.floor(minutes / 1440)} hari lalu`
+      }
       const feedPostLink = (post) => {
         const postId = post.__rowId ?? post.id
         const url = new URL(window.location.href)
@@ -2906,7 +2924,7 @@ function App() {
         const prefix = '#feed-post-'
         if (!activeUser || !isReady || !window.location.hash.startsWith(prefix)) return
         const encodedId = window.location.hash.slice(prefix.length)
-        const post = state.fp.find(
+        const post = (Array.isArray(state.fp) ? state.fp : []).find(
           (item) => encodeURIComponent(item.__rowId ?? item.id ?? '') === encodedId,
         )
         if (!post) {
@@ -2922,9 +2940,9 @@ function App() {
       }
       window.addEventListener('hashchange', navigateFeedPostFromHash)
       const renderFeedCommentsSheet = (index) => {
-        const post = state.fp[index]
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
         if (!post) return ''
-        const comments = (post.cm ?? []).slice().reverse()
+        const comments = (Array.isArray(post.cm) ? post.cm : []).slice().reverse()
         const commentRows = comments.map((comment) => {
           const authorName = Array.isArray(comment) ? comment[0] : comment.authorName
           const text = Array.isArray(comment) ? comment[1] : comment.text
@@ -2945,8 +2963,15 @@ function App() {
           : ''
         const storyEmptyState = storyEntries || ownStory ? '' : '<span class="community-stories-empty">Belum ada story baru.</span>'
         const activeCategory = state.ffc || 'Semua'
-        const posts = state.fp
-          .map((post, index) => ({ post, index }))
+        const posts = (Array.isArray(state.fp) ? state.fp : [])
+          .map((value, index) => ({ value, index }))
+          .filter(({ value }) => value && typeof value === 'object')
+          .map(({ value, index }) => {
+            const post = Array.isArray(value)
+              ? { a: value[0], txt: value[1], l: value[2], k: value[3], cm: [] }
+              : value
+            return { post, index }
+          })
           .filter(({ post }) => {
             const category = post.cat === 'Cerita' || !post.cat ? 'Diskusi' : post.cat
             return activeCategory === 'Semua' || category === activeCategory
@@ -2974,7 +2999,7 @@ function App() {
           const captionMarkup = caption
             ? `<div class="post-caption"><b>${socialEscape(post.a || 'Pengguna')}</b> <span class="post-caption-text ${expanded ? 'is-expanded' : ''}">${socialEscape(caption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</div>`
             : ''
-          const comments = post.cm ?? []
+          const comments = Array.isArray(post.cm) ? post.cm : []
           const latestComment = comments[comments.length - 1]
           const latestCommentMarkup = latestComment
             ? `<div class="feed-latest-comment"><b>${socialEscape(Array.isArray(latestComment) ? latestComment[0] : latestComment.authorName || 'Pengguna')}</b> ${socialEscape(Array.isArray(latestComment) ? latestComment[1] : latestComment.text || '')}</div>`
@@ -2986,7 +3011,7 @@ function App() {
             <div class="post-action-bar"><div class="post-action-group"><button type="button" class="post-action-btn ${post.k ? 'liked' : ''}" aria-label="${post.k ? 'Batal suka' : 'Suka'}" title="${post.k ? 'Batal suka' : 'Suka'}" onclick="fLike(${index})">${I('heart',24,post.k)}</button><button type="button" class="post-action-btn" aria-label="Lihat komentar" title="Komentar" onclick="openFeedComments(${index})">${I('msg',24)}</button><button type="button" class="post-action-btn" aria-label="Bagikan postingan" title="Bagikan" onclick="fShare(${index})">${I('send',24)}</button></div><button type="button" class="post-action-btn bookmark-btn ${post.saved ? 'saved' : ''}" aria-label="${post.saved ? 'Hapus dari simpanan' : 'Simpan postingan'}" title="${post.saved ? 'Hapus dari simpanan' : 'Simpan'}" onclick="fSavePost(${index})">${I('bookmark',24,post.saved)}</button></div>
             ${post.l > 0 ? `<div class="liked-by-line">${post.l === 1 ? '1 suka' : `Disukai oleh <b>Iqbal</b> dan <b>${post.l - 1} lainnya</b>`}</div>` : ''}
             ${captionMarkup}
-            <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${socialEscape(rel(post.t ?? Date.now()))}</time></div>
+            <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${formatFeedPostTime(post.t ?? Date.now())}</time></div>
           </article>`
         }).join('')
         const composer = `<button type="button" class="card feed-composer" onclick="newPost()"><span class="feed-composer-avatar">${socialEscape(initials(state.name))}</span><span class="feed-composer-prompt">Tulis postingan baru...</span><span class="feed-composer-camera" aria-hidden="true">${I('cam',20)}</span></button>`
@@ -2999,7 +3024,7 @@ function App() {
         window.R()
       }
       window.feedDoubleTapLike = (index) => {
-        const post = state.fp[index]
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
         if (!post) return
         const postId = post.__rowId ?? post.id ?? index
         if (!post.k) window.fLike(index)
@@ -3025,7 +3050,7 @@ function App() {
         window.open_(renderFeedCommentsSheet(index))
       }
       window.openFeedPostMenu = (index) => {
-        const post = state.fp[index]
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
         if (!post) return
         const actions = post.me
           ? `<button type="button" class="feed-post-menu-danger" onclick="deleteFeedPost(${index})">Hapus postingan</button>`
@@ -3033,7 +3058,7 @@ function App() {
         window.open_(`<div class="feed-post-menu"><h2>Opsi postingan</h2>${actions}<button type="button" onclick="copyFeedPostLink(${index})">Salin tautan</button><button type="button" class="feed-post-menu-cancel" onclick="cl_()">Batal</button></div>`)
       }
       window.copyFeedPostLink = async (index) => {
-        const post = state.fp[index]
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
         if (!post) return
         try {
           await navigator.clipboard.writeText(feedPostLink(post))
@@ -3044,21 +3069,24 @@ function App() {
         }
       }
       window.deleteFeedPost = (index) => {
-        const post = state.fp[index]
+        const posts = Array.isArray(state.fp) ? state.fp : []
+        const post = posts[index]
         if (!post?.me) return
-        state.fp.splice(index, 1)
+        posts.splice(index, 1)
+        state.fp = posts
         saveState(state)
         window.cl_()
         window.R()
         window.toast('Postingan dihapus.')
       }
       window.openFeedReport = (index) => {
-        if (!state.fp[index] || state.fp[index].me) return
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
+        if (!post || post.me) return
         window.open_(`<form class="feed-report-form" onsubmit="event.preventDefault();submitFeedReport(${index})"><h2>Laporkan postingan</h2><label for="feed-report-reason">Alasan laporan</label><select id="feed-report-reason" required><option value="">Pilih alasan</option><option>Konten tidak pantas</option><option>Spam</option><option>Informasi menyesatkan</option><option>Lainnya</option></select><button type="submit" class="btn w">Kirim laporan</button></form>`)
       }
       window.submitFeedReport = async (index) => {
         const reason = document.querySelector('#feed-report-reason')?.value
-        const post = state.fp[index]
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
         if (!post || !reason || !activeUser) {
           window.toast('Pilih alasan laporan dan pastikan Anda sudah masuk.')
           return
@@ -3359,7 +3387,7 @@ function App() {
         if (emptyState) emptyState.hidden = visibleCount > 0
       }
       window.adoptionToggleStatus = (index) => {
-        const adoption = state.ad[index]
+        const adoption = (Array.isArray(state.ad) ? state.ad : [])[index]
         if (!adoption?.[5]) return
         const adopted = adoption[7] === 1 || adoption[7] === true || adoption[7] === '1'
         adoption[7] = adopted ? 0 : 1
@@ -3367,8 +3395,10 @@ function App() {
         window.R()
       }
       window.adoptionDelete = (index) => {
-        if (!state.ad[index]?.[5]) return
-        state.ad.splice(index, 1)
+        const adoptions = Array.isArray(state.ad) ? state.ad : []
+        if (!adoptions[index]?.[5]) return
+        adoptions.splice(index, 1)
+        state.ad = adoptions
         saveState(state)
         window.R()
         window.toast('Iklan adopsi dihapus.')
@@ -3390,6 +3420,7 @@ function App() {
           document.querySelector('#adoption-vaccinated')?.checked ? 'Sudah Vaksin' : '',
           document.querySelector('#adoption-sterilized')?.checked ? 'Steril' : '',
         ].filter(Boolean).join(' · ')
+        if (!Array.isArray(state.ad)) state.ad = []
         state.ad.unshift([
           name,
           document.querySelector('#adoption-breed')?.value || 'Domestik',
@@ -3424,45 +3455,49 @@ function App() {
         ).join('')
         const normalizedQuery = query.trim().toLocaleLowerCase('id-ID')
         let visibleCount = 0
-        const adoptions = state.ad.map((adoption, index) => {
-          const name = String(adoption[0] ?? 'Kucing')
-          const breed = String(adoption[1] ?? 'Domestik')
-          const age = String(adoption[2] ?? 'Belum diketahui')
-          const location = String(adoption[3] ?? 'Lokasi belum dicantumkan')
-          const health = String(adoption[4] ?? '')
-          const gender = String(adoption[8] ?? '')
-          const adopted = adoption[7] === 1 || adoption[7] === true || adoption[7] === '1'
-          const own = Boolean(adoption[5])
-          const owner = own ? state.name || 'Iklan Anda' : adoption.ownerName || adoption.authorName || 'Pengguna Komunitas'
-          const photo = typeof adoption[6] === 'string' && adoption[6].startsWith('data:image/')
-            ? `<img src="${escapeHtml(adoption[6])}" alt="Foto ${escapeHtml(name)}">`
-            : `<span class="adoption-photo-fallback" aria-hidden="true">${escapeHtml(name.trim().slice(0, 1).toLocaleUpperCase('id-ID'))}</span>`
-          const healthTags = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => /vaksin|steril/i.test(tag))
-          const otherHealthDetails = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => !/vaksin|steril/i.test(tag))
-          const description = String(adoption[9] ?? '').trim() || otherHealthDetails.join(' · ') || 'Informasi kesehatan belum dicantumkan.'
-          const searchText = [name, breed, age, location].join(' ').toLocaleLowerCase('id-ID')
-          const categoryMatch =
-            activeFilter === 'Semua' ||
-            (activeFilter === 'Tersedia' && !adopted) ||
-            (activeFilter === 'Sudah Teradopsi' && adopted) ||
-            (activeFilter === 'Jantan' && gender === 'Jantan') ||
-            (activeFilter === 'Betina' && gender === 'Betina')
-          const isVisible = categoryMatch && (!normalizedQuery || searchText.includes(normalizedQuery))
-          if (isVisible) visibleCount += 1
-          const status = adopted
-            ? '<span class="adoption-status adoption-status--adopted">Teradopsi</span>'
-            : '<span class="adoption-status">Tersedia</span>'
-          const genderBadge = gender
-            ? `<span class="adoption-gender ${gender === 'Betina' ? 'adoption-gender--female' : ''}">${escapeHtml(gender)}</span>`
-            : ''
-          const healthMarkup = healthTags.map((tag) => `<span class="adoption-health-tag">${escapeHtml(tag)}</span>`).join('')
-          const actions = own
-            ? `<button type="button" class="btn s adoption-status-toggle" onclick="adoptionToggleStatus(${index})">${adopted ? 'Tandai Tersedia' : 'Tandai Teradopsi'}</button><button type="button" class="adoption-delete" aria-label="Hapus iklan ${escapeHtml(name)}" title="Hapus iklan" onclick="adoptionDelete(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>`
-            : adopted
-              ? '<span class="adoption-unavailable">Sudah menemukan rumah</span>'
-              : `<button type="button" class="btn s adoption-apply" data-pet-name="${escapeHtml(name)}" onclick="apply(this.dataset.petName)">Ajukan Adopsi</button>`
-          return `<article class="community-adoption-card" data-category-match="${categoryMatch}" data-search="${escapeHtml(searchText)}" ${isVisible ? '' : 'hidden'}><div class="adoption-photo">${photo}${status}</div><div class="adoption-card-content"><div class="adoption-name-row"><h2>${escapeHtml(name)}</h2>${genderBadge}</div><div class="adoption-metadata">${escapeHtml(breed)} <span>•</span> ${escapeHtml(age)} <span>•</span> ${escapeHtml(location)}</div>${healthMarkup ? `<div class="adoption-health-tags">${healthMarkup}</div>` : ''}<p class="adoption-description">${escapeHtml(description)}</p><footer class="adoption-card-footer"><span class="adoption-owner">${escapeHtml(owner)}</span><div class="adoption-card-actions">${actions}</div></footer></div></article>`
-        }).join('')
+        const adoptions = (Array.isArray(state.ad) ? state.ad : [])
+          .map((value, index) => ({ value, index }))
+          .filter(({ value }) => value && typeof value === 'object')
+          .map(({ value, index }) => {
+            const adoption = value
+            const name = String(adoption[0] ?? 'Kucing')
+            const breed = String(adoption[1] ?? 'Domestik')
+            const age = String(adoption[2] ?? 'Belum diketahui')
+            const location = String(adoption[3] ?? 'Lokasi belum dicantumkan')
+            const health = String(adoption[4] ?? '')
+            const gender = String(adoption[8] ?? '')
+            const adopted = adoption[7] === 1 || adoption[7] === true || adoption[7] === '1'
+            const own = Boolean(adoption[5])
+            const owner = own ? state.name || 'Iklan Anda' : adoption.ownerName || adoption.authorName || 'Pengguna Komunitas'
+            const photo = typeof adoption[6] === 'string' && adoption[6].startsWith('data:image/')
+              ? `<img src="${escapeHtml(adoption[6])}" alt="Foto ${escapeHtml(name)}">`
+              : `<span class="adoption-photo-fallback" aria-hidden="true">${escapeHtml(name.trim().slice(0, 1).toLocaleUpperCase('id-ID'))}</span>`
+            const healthTags = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => /vaksin|steril/i.test(tag))
+            const otherHealthDetails = health.split(/[·,;|]/).map((tag) => tag.trim()).filter((tag) => !/vaksin|steril/i.test(tag))
+            const description = String(adoption[9] ?? '').trim() || otherHealthDetails.join(' · ') || 'Informasi kesehatan belum dicantumkan.'
+            const searchText = [name, breed, age, location].join(' ').toLocaleLowerCase('id-ID')
+            const categoryMatch =
+              activeFilter === 'Semua' ||
+              (activeFilter === 'Tersedia' && !adopted) ||
+              (activeFilter === 'Sudah Teradopsi' && adopted) ||
+              (activeFilter === 'Jantan' && gender === 'Jantan') ||
+              (activeFilter === 'Betina' && gender === 'Betina')
+            const isVisible = categoryMatch && (!normalizedQuery || searchText.includes(normalizedQuery))
+            if (isVisible) visibleCount += 1
+            const status = adopted
+              ? '<span class="adoption-status adoption-status--adopted">Teradopsi</span>'
+              : '<span class="adoption-status">Tersedia</span>'
+            const genderBadge = gender
+              ? `<span class="adoption-gender ${gender === 'Betina' ? 'adoption-gender--female' : ''}">${escapeHtml(gender)}</span>`
+              : ''
+            const healthMarkup = healthTags.map((tag) => `<span class="adoption-health-tag">${escapeHtml(tag)}</span>`).join('')
+            const actions = own
+              ? `<button type="button" class="btn s adoption-status-toggle" onclick="adoptionToggleStatus(${index})">${adopted ? 'Tandai Tersedia' : 'Tandai Teradopsi'}</button><button type="button" class="adoption-delete" aria-label="Hapus iklan ${escapeHtml(name)}" title="Hapus iklan" onclick="adoptionDelete(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>`
+              : adopted
+                ? '<span class="adoption-unavailable">Sudah menemukan rumah</span>'
+                : `<button type="button" class="btn s adoption-apply" data-pet-name="${escapeHtml(name)}" onclick="apply(this.dataset.petName)">Ajukan Adopsi</button>`
+            return `<article class="community-adoption-card" data-category-match="${categoryMatch}" data-search="${escapeHtml(searchText)}" ${isVisible ? '' : 'hidden'}><div class="adoption-photo">${photo}${status}</div><div class="adoption-card-content"><div class="adoption-name-row"><h2>${escapeHtml(name)}</h2>${genderBadge}</div><div class="adoption-metadata">${escapeHtml(breed)} <span>•</span> ${escapeHtml(age)} <span>•</span> ${escapeHtml(location)}</div>${healthMarkup ? `<div class="adoption-health-tags">${healthMarkup}</div>` : ''}<p class="adoption-description">${escapeHtml(description)}</p><footer class="adoption-card-footer"><span class="adoption-owner">${escapeHtml(owner)}</span><div class="adoption-card-actions">${actions}</div></footer></div></article>`
+          }).join('')
         return `<section class="adoption-tab" aria-label="Adopsi kucing"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Pasang Iklan Adopsi</button><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="empty adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>Tidak ada iklan adopsi yang cocok dengan pencarian atau filter ini.</div></section>`
       }
 
