@@ -1824,7 +1824,7 @@ function App() {
         state.sub[1] = index
         window.R()
       }
-      let communityActivityViewed = false
+      let communityActivitySeenAt = 0
       const getCommunityActivityEntries = () => {
         if (!activeUser) return []
         const postIndexes = new Map(
@@ -1857,6 +1857,11 @@ function App() {
             return secondTime - firstTime
           })
       }
+      const hasUnreadCommunityActivity = () =>
+        getCommunityActivityEntries().some(({ interaction }) => {
+          const createdAt = Date.parse(interaction.createdAt)
+          return Number.isFinite(createdAt) && createdAt > communityActivitySeenAt
+        })
       window.openCommunityCreateMenu = () => {
         window.open_(
           `<section class="community-create-menu"><h2>Buat sesuatu</h2><button type="button" onclick="newPost()">Postingan Baru</button><button type="button" onclick="newStory()">Story Baru</button><button type="button" class="community-create-cancel" onclick="cl_()">Batal</button></section>`,
@@ -1879,7 +1884,7 @@ function App() {
           ? '<button type="button" class="community-create-button" onclick="openCommunityCreateMenu()" aria-label="Buat postingan atau story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2"></path></svg></button>'
           : '<span class="community-header-spacer" aria-hidden="true"></span>'
         const activityAction = selected === 0
-          ? `<button type="button" class="community-activity-button" onclick="openCommunityActivity()" aria-label="Aktivitas dan postingan disukai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" stroke-width="2"></path></svg>${getCommunityActivityEntries().length && !communityActivityViewed ? '<span class="community-activity-dot" aria-label="Aktivitas baru"></span>' : ''}</button>`
+          ? `<button type="button" class="community-activity-button" onclick="openCommunityActivity()" aria-label="Aktivitas dan postingan disukai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" stroke-width="2"></path></svg>${hasUnreadCommunityActivity() ? '<span class="community-activity-dot" aria-label="Aktivitas baru"></span>' : ''}</button>`
           : '<span class="community-header-spacer" aria-hidden="true"></span>'
         return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header">${headerAction}<h1>Komunitas</h1>${activityAction}</header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
@@ -2631,7 +2636,13 @@ function App() {
 
       const initializeForUser = async (legacyState, user) => {
         isReady = false
-        communityActivityViewed = false
+        communityActivitySeenAt = 0
+        try {
+          communityActivitySeenAt =
+            Number(window.localStorage.getItem(`kk-community-activity-seen-${user.id}`)) || 0
+        } catch (error) {
+          showError(error)
+        }
         stopTrackerNavigation(false)
         const loaded = await loadAppData(user.id)
         for (const [key, rows] of Object.entries(loaded.collections)) {
@@ -3010,7 +3021,15 @@ function App() {
         const likedRows = likedPosts.map(({ post, index }) =>
           `<button type="button" class="community-activity-row community-liked-post" onclick="openCommunityActivityPost(${index})"><span class="community-activity-thumb">${socialEscape(initials(post.a || 'Pengguna'))}</span><span class="community-activity-copy"><strong>${socialEscape(post.a || 'Pengguna')}</strong><span>${socialEscape(post.txt || 'Postingan yang Anda sukai')}</span></span></button>`,
         ).join('')
-        communityActivityViewed = true
+        communityActivitySeenAt = Date.now()
+        try {
+          window.localStorage.setItem(
+            `kk-community-activity-seen-${activeUser.id}`,
+            String(communityActivitySeenAt),
+          )
+        } catch (error) {
+          showError(error)
+        }
         document.querySelector('.community-activity-dot')?.remove()
         window.open_(
           `<section class="community-activity-sheet"><header><h2>Aktivitas &amp; Disukai</h2><button type="button" class="feed-sheet-close" aria-label="Tutup aktivitas" onclick="cl_()">×</button></header><div class="community-activity-list"><h3>Aktivitas</h3>${activityRows || '<p class="community-activity-empty">Belum ada suka atau komentar pada postingan Anda.</p>'}<h3>Postingan yang Disukai</h3>${likedRows || '<p class="community-activity-empty">Postingan yang Anda sukai akan muncul di sini.</p>'}</div></section>`,
