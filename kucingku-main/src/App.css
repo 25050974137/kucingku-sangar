@@ -4528,7 +4528,6 @@ body.native-app #ph {
   font-size: 13px;
   text-align: center;
 }
-
 #prototype-root .feed-comment-compose {
   display: flex;
   align-items: center;
@@ -4651,11 +4650,31 @@ body.native-app #ph {
   text-align: center;
 }
 
+#prototype-root .community-create-button,
 #prototype-root .community-header-spacer {
   display: grid;
   width: 44px;
   height: 32px;
   place-items: center;
+}
+
+#prototype-root .community-create-button {
+  justify-self: start;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  color: #0f172a;
+  font: inherit;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#prototype-root .community-create-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 #prototype-root .community-tabs {
@@ -4815,6 +4834,7 @@ body.native-app #ph {
 #prototype-root .adoption-top-row .adoption-search {
   min-width: 0;
   min-height: 42px;
+  width: 100%;
   flex: 1 1 0;
   margin: 0;
   border-radius: 999px;
@@ -4822,19 +4842,6 @@ body.native-app #ph {
 
 #prototype-root .adoption-top-row .adoption-search input {
   height: 40px;
-}
-
-#prototype-root .adoption-top-row .adoption-add-button {
-  display: inline-flex;
-  width: auto;
-  min-height: 42px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  border-radius: 999px;
-  padding: 0 16px;
-  white-space: nowrap;
 }
 
 #prototype-root .adoption-category-filters {
@@ -4954,40 +4961,3 @@ body.native-app #ph {
   font-size: 13px;
   text-align: center;
 }
-
-#prototype-root .feed-create-post-row {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 14px 10px;
-}
-
-#prototype-root .feed-create-post {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 999px;
-  background: #2563eb;
-  padding: 0 16px;
-  color: #fff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18);
-  cursor: pointer;
-}
-
-#prototype-root .feed-create-post span {
-  font-size: 19px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-#prototype-root .feed-create-post:focus-visible {
-  outline: 3px solid rgba(37, 99, 235, 0.3);
-  outline-offset: 2px;
-}
-
