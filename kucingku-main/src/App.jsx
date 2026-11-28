@@ -72,6 +72,17 @@ function distanceMeters(first, second) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
 }
 
+function validNavigationPoint(point) {
+  const latitude = Number(point?.latitude)
+  const longitude = Number(point?.longitude)
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+  )
+}
+
 function clinicFallbackName(category, road, area, latitude, longitude) {
   const categoryLabel =
     category === 'Klinik'
@@ -531,24 +542,18 @@ function syncTrackerMap(
     navigationRouteFallback,
     navigationActive,
   )
-  trackerCenterButton = addMapOverlayButton(
-    trackerMap,
-    'map-center-button',
-    'Pusatkan Lokasi',
-    mapTargetSvg,
-    () => {
-      const currentState = window.__kkState
-      if (!centerOnPoint && currentState?.trackerNavigationActive && trackerMarker && trackerUserMarker) {
-        trackerMap.fitBounds(
-          [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
-          { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
-        )
-        return
-      }
-      const target = trackerMarker?.getLatLng() ?? coordinates
-      trackerMap.flyTo(target, Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
-    },
-  )
+  if (centerOnPoint) {
+    trackerCenterButton = addMapOverlayButton(
+      trackerMap,
+      'map-center-button',
+      'Pusatkan Lokasi',
+      mapTargetSvg,
+      () => {
+        const target = trackerMarker?.getLatLng() ?? coordinates
+        trackerMap.flyTo(target, Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
+      },
+    )
+  }
   if (allowZoneCenterSelection) {
     trackerZoneClickHandler = (event) =>
       window.setSafeZoneCenterFromMap?.(event.latlng.lat, event.latlng.lng)
@@ -1126,16 +1131,6 @@ function App() {
           geoWatchId = undefined
         }
       }
-      const validNavigationPoint = (point) => {
-        const latitude = Number(point?.latitude)
-        const longitude = Number(point?.longitude)
-        return (
-          Number.isFinite(latitude) &&
-          Number.isFinite(longitude) &&
-          Math.abs(latitude) <= 90 &&
-          Math.abs(longitude) <= 180
-        )
-      }
       const setNavigationFallback = (origin, destination, message) => {
         state.trackerNavigationRoute = [
           [Number(origin.latitude), Number(origin.longitude)],
@@ -1271,7 +1266,15 @@ function App() {
         }
         if (state.trackerNavigationActive) return
         if (!state.st[1]) {
-          window.toast('Aktifkan Izin lokasi di Profil untuk memulai navigasi.')
+          locationPermissionDenied = false
+          state.gpsError = ''
+          state.st[1] = 1
+          window.R()
+          window.toast('Izinkan akses lokasi untuk membuat rute ke kucing.')
+          return
+        }
+        if (!validNavigationPoint(state.gpsPosition)) {
+          window.toast('Menunggu lokasi GPS HP Anda untuk membuat rute.')
           return
         }
         trackerNavigationCatId = getSelectedTrackerCat()?.trackingId ?? ''
@@ -1339,6 +1342,19 @@ function App() {
             { duration: 0.8 },
           )
         }
+      }
+      window.centerTrackerMap = () => {
+        if (!trackerMap) return
+        const point =
+          state.trackedPosition ||
+          state.gpsPosition ||
+          state.userLocation ||
+          DEFAULT_TRACKER_LOCATION
+        trackerMap.flyTo(
+          [Number(point.latitude), Number(point.longitude)],
+          Math.max(15, trackerMap.getZoom()),
+          { duration: 0.8 },
+        )
       }
       const showLocationError = (error) => {
         if (error.code === 1) {
@@ -2876,7 +2892,7 @@ function App() {
       }
       const originalMapView = window.mapv
       window.mapv = () => {
-        if (state.tab === 2 && state.sub[2] === 0) {
+        if (state.tab === 2) {
           return '<div id="tracker-live-map" class="tracker-live-map" role="application" aria-label="Peta posisi kucing"></div>'
         }
         if (state.tab === 0 && !state.trackedPosition) {
@@ -2952,86 +2968,65 @@ function App() {
         toggleTrackerSimulation()
       }
       window.gps = () => {
-        const cat = getSelectedTrackerCat()
         const point = state.trackedPosition
-        const zoneCenter = state.zone?.center
-        const distance =
-          validNavigationPoint(point) && validNavigationPoint(zoneCenter)
-            ? Math.round(distanceMeters(point, zoneCenter))
+        const userPoint = validNavigationPoint(state.gpsPosition)
+          ? state.gpsPosition
+          : state.userLocation
+        const userDistance =
+          validNavigationPoint(point) && validNavigationPoint(userPoint)
+            ? Math.round(distanceMeters(point, userPoint))
             : null
-        const distanceLabel =
-          distance === null
+        const userDistanceLabel =
+          userDistance === null
             ? '—'
-            : distance >= 1000
-              ? `${(distance / 1000).toFixed(1)} km`
-              : `${distance} m`
+            : userDistance >= 1000
+              ? `${(userDistance / 1000).toFixed(1)} km`
+              : `${userDistance} m`
         const battery =
           point?.battery_percent == null || !Number.isFinite(Number(point.battery_percent))
             ? '—'
             : `${Math.round(Number(point.battery_percent))}%`
-        const speedKmh = point?.speed == null ? null : Number(point.speed) * 3.6
-        const activity =
-          speedKmh === null || !Number.isFinite(speedKmh)
-            ? '—'
-            : speedKmh < 1.8
-              ? 'Diam'
-              : 'Bergerak'
+        const configuredZoneCenter = validNavigationPoint(state.zone?.center)
+          ? state.zone.center
+          : userPoint
+        const zoneDistance =
+          validNavigationPoint(point) && validNavigationPoint(configuredZoneCenter)
+            ? distanceMeters(point, configuredZoneCenter)
+            : null
+        const zoneStatus =
+          zoneDistance === null
+            ? 'Menunggu Lokasi'
+            : zoneDistance <= 100
+              ? 'Aman di Zona'
+              : 'Di Luar Zona'
         const lastUpdate = Number(state.lastLocationTimestamp ?? (point ? Date.parse(point.created_at) : NaN))
         const age = Number.isFinite(lastUpdate) ? Number(state.now ?? Date.now()) - lastUpdate : Infinity
         const isOnline = age >= 0 && age < 30000
         const updatedText = Number.isFinite(lastUpdate)
           ? new Date(lastUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
           : ''
-        const statusText = isOnline
-          ? 'Online · GPS Live'
-          : updatedText
-            ? `Terakhir aktif ${updatedText} · Sinyal terhenti`
-            : 'Menunggu sinyal GPS'
-        const statusClass = isOnline ? 'is-online' : 'is-offline'
-        const accuracy =
-          point?.accuracy == null || !Number.isFinite(Number(point.accuracy))
-            ? '—'
-            : `${Math.round(Number(point.accuracy))} m`
-        const coordinates = validNavigationPoint(point)
-          ? `${Number(point.latitude).toFixed(6)}, ${Number(point.longitude).toFixed(6)}`
-          : 'Belum tersedia'
         const navigationActive = Boolean(state.trackerNavigationActive)
-        return `<section class="card tracker-map-card" aria-label="Peta pelacakan kucing">
-          <div class="tracker-status-line ${statusClass}" role="status"><span class="tracker-status-dot"></span><span>${clinicEscape(statusText)}</span></div>
-          ${window.mapv()}
+        const signalLabel = isOnline ? 'Live GPS' : updatedText ? 'Lokasi Terakhir' : 'Menunggu Sinyal'
+        return `<section class="card tracker-mode-card" aria-label="Status pelacakan">
+          <div class="tracker-monitor-status ${isOnline ? 'is-online' : ''}" role="status">
+            <span class="tracker-status-dot"></span><b>${signalLabel}</b>
+            ${updatedText ? `<time>${clinicEscape(updatedText)}</time>` : ''}
+          </div>
+          <div class="tracker-monitor-stats">
+            <div><b>${clinicEscape(userDistanceLabel)}</b><span>Jarak</span></div>
+            <div><b>${clinicEscape(battery)}</b><span>Baterai</span></div>
+            <div><b>${clinicEscape(zoneStatus)}</b><span>Status zona</span></div>
+          </div>
           <div class="tracker-map-actions">
-            <button class="btn tracker-primary-action" ${(point && state.trackerRole === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Navigasi' : 'Navigasi ke Kucing'}</button>
-            <button class="btn o tracker-primary-action" onclick="centerTrackerMyLocation()">Lokasi Saya</button>
+            <button type="button" class="btn tracker-primary-action" ${(point && state.trackerRole === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Rute' : 'Rute ke Kucing'}</button>
+            <button type="button" class="btn o tracker-primary-action" onclick="centerTrackerMap()">Pusatkan Peta</button>
           </div>
-          <div class="tracker-stats" aria-label="Statistik lokasi kucing">
-            <div class="tracker-stat"><b>${clinicEscape(distanceLabel)}</b><span>Jarak dari zona</span></div>
-            <div class="tracker-stat"><b>${clinicEscape(battery)}</b><span>Baterai</span></div>
-            <div class="tracker-stat"><b>${clinicEscape(activity)}</b><span>Aktivitas</span></div>
-          </div>
-          <details class="tracker-details">
-            <summary>Pengaturan Kalung &amp; Detail Teknis</summary>
-            <div class="tracker-details-content">
-              <label class="tracker-setting-row">
-                <span><b>Mode Pemancar HP GPS</b><small>Simulasi 2 HP dengan akun yang sama</small></span>
-                <input type="checkbox" role="switch" aria-label="Mode Pemancar HP GPS (Simulasi 2 HP)" ${state.trackerRole === 'transmitter' ? 'checked' : ''} onchange="setTrackerTransmitterMode(this.checked)">
-              </label>
-              <div class="tracker-transmitter-actions">
-                <button type="button" class="btn s" onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pancarkan GPS' : 'Mulai Pancarkan GPS'}</button>
-                <button type="button" class="btn s o" aria-pressed="${Boolean(state.trackerSimulation)}" ${cat ? '' : 'disabled'} onclick="toggleTrackerSimulation()">${state.trackerSimulation ? 'Hentikan Simulasi Jalan' : 'Simulasi Jalan Otomatis'}</button>
-              </div>
-              ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
-              <div class="tracker-technical-grid">
-                <div><span>Koordinat terakhir</span><b>${clinicEscape(coordinates)}</b></div>
-                <div><span>Akurasi GPS</span><b>${clinicEscape(accuracy)}</b></div>
-                <div><span>Pembaruan terakhir</span><b>${clinicEscape(updatedText || 'Belum tersedia')}</b></div>
-                <div><span>Paket terkirim dari HP ini</span><b>${Number(state.trackerPackageCount || 0)}</b></div>
-              </div>
-            </div>
-          </details>
+          ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
         </section>`
       }
       window.track = () => {
         const cats = state.cats ?? []
+        const cat = getSelectedTrackerCat()
         const selectedCatId = getSelectedTrackerCat()?.trackingId
         const profilePills = cats.length
           ? cats
@@ -3043,20 +3038,33 @@ function App() {
               })
               .join('')
           : '<button type="button" class="tracker-cat-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
-        const labels = ['Peta', 'Riwayat', 'Zona', 'Laporan']
-        const selected = Math.min(3, Math.max(0, Number(state.sub[2]) || 0))
-        const tabs = labels
-          .map(
-            (label, index) =>
-              `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="S.sub[2]=${index};R()">${label}</button>`,
-          )
-          .join('')
-        const panels = [window.gps, window.riwayat, window.zona, window.lost]
+        const mode = state.trackerRole === 'transmitter' ? 'transmitter' : 'monitor'
+        if (state.sub[2] !== 0) state.sub[2] = 0
+          const coordinates = validNavigationPoint(trackerTransmitterPoint)
+            ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
+            : ''
+        const modePanel = mode === 'transmitter'
+          ? `<section class="card tracker-mode-card tracker-transmitter-card" aria-label="Pemancar GPS kalung">
+              <h2>Mode Kalung</h2>
+              <p class="tracker-mode-description">Gunakan HP kedua sebagai pemancar lokasi untuk kucing ini.</p>
+              <div class="tracker-transmitter-actions">
+                <button type="button" class="btn tracker-transmitter-start ${state.trackerTransmitting ? 'is-stop' : ''}" ${cat ? '' : 'disabled'} onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pemancar' : 'Mulai Pancarkan GPS Kalung'}</button>
+                <button type="button" class="btn o tracker-transmitter-simulate" aria-pressed="${Boolean(state.trackerSimulation)}" ${cat ? '' : 'disabled'} onclick="toggleTrackerSimulation()">${state.trackerSimulation ? 'Hentikan Simulasi' : 'Simulasi Jalan'}</button>
+              </div>
+              ${state.trackerTransmitting ? `<div class="tracker-transmitter-meta" role="status"><span class="tracker-status-dot"></span>${state.trackerSimulation ? 'Simulasi bergerak' : 'Memancarkan GPS'} · ${Number(state.trackerPackageCount || 0)} paket${coordinates ? ` · ${clinicEscape(coordinates)}` : ''}</div>` : ''}
+              ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
+            </section>`
+          : window.gps()
         return `<main class="tracker-page">
-          <h1 class="tracker-page-title">Lacak</h1>
-          <div class="card tracker-cat-card" role="group" aria-label="Pilih profil kucing">${profilePills}</div>
-          <div class="seg tracker-tabs" role="tablist" aria-label="Menu pelacakan">${tabs}</div>
-          <div role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten pelacakan belum tersedia.</div>'}</div>
+          <header class="tracker-header">
+            <div class="tracker-cat-card" role="group" aria-label="Pilih kucing">${profilePills}</div>
+            <div class="tracker-mode-switch" role="group" aria-label="Mode pelacakan">
+              <button type="button" class="${mode === 'monitor' ? 'is-active' : ''}" aria-pressed="${mode === 'monitor'}" onclick="setTrackerTransmitterMode(false)">Pantau</button>
+              <button type="button" class="${mode === 'transmitter' ? 'is-active' : ''}" aria-pressed="${mode === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="setTrackerTransmitterMode(true)">Mode Kalung</button>
+            </div>
+          </header>
+          <div class="tracker-map-wrap">${window.mapv()}</div>
+          ${modePanel}
         </main>`
       }
       window.setSafeZoneCenterFromMap = (latitude, longitude) => {
@@ -3334,19 +3342,30 @@ function App() {
         }
         const currentTrackerMap = document.querySelector('#tracker-live-map')
         if (currentTrackerMap) {
+          const trackerFallbackPoint = validNavigationPoint(state.gpsPosition)
+            ? state.gpsPosition
+            : validNavigationPoint(state.userLocation)
+              ? state.userLocation
+              : validNavigationPoint(state.zone?.center)
+                ? state.zone.center
+                : DEFAULT_TRACKER_LOCATION
+          const trackerPoint =
+            state.tab === 2
+              ? state.trackedPosition || trackerFallbackPoint
+              : state.trackedPosition
           syncTrackerMap(
-            state.trackedPosition,
+            trackerPoint,
             getSelectedTrackerCat()?.photo,
-            state.zone?.center,
-            Number(state.zone?.r) || 150,
+            state.tab === 2 ? state.zone?.center || trackerPoint : state.zone?.center,
+            state.tab === 2 ? 100 : Number(state.zone?.r) || 150,
             state.tab === 2 && state.sub[2] === 2,
-            state.tab === 2 && state.sub[2] === 1 ? state.trackedHistory : [],
+            state.tab === 2 ? state.trackedHistory : [],
             state.trackerNavigationPosition,
             state.trackerNavigationRoute,
             state.trackerNavigationFallback,
-            state.trackerNavigationActive && state.tab === 2 && state.sub[2] === 0,
+            state.trackerNavigationActive && state.tab === 2,
             state.tab === 0,
-            state.gpsPosition || state.zone?.center || DEFAULT_TRACKER_LOCATION,
+            trackerFallbackPoint,
           )
         } else {
           removeTrackerMap()
