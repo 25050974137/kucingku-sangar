@@ -1835,6 +1835,44 @@ function App() {
         state.sub[1] = index
         window.R()
       }
+      let communityActivityViewed = false
+      const getCommunityActivityEntries = () => {
+        if (!activeUser) return []
+        const postIndexes = new Map(
+          (Array.isArray(state.fp) ? state.fp : [])
+            .map((post, index) => ({ post, index }))
+            .filter(({ post }) => post && typeof post === 'object' && post.__rowId)
+            .map(({ post, index }) => [post.__rowId, index]),
+        )
+        return (Array.isArray(state.interactions) ? state.interactions : [])
+          .filter((interaction) => {
+            const type = interaction.type ?? interaction.kind
+            return (
+              (type === 'like' || type === 'comment') &&
+              interaction.active !== false &&
+              interaction.userId !== activeUser.id
+            )
+          })
+          .map((interaction) => ({
+            interaction,
+            postIndex: postIndexes.get(interaction.postId),
+          }))
+          .filter(({ postIndex }) => {
+            if (postIndex === undefined) return false
+            const post = state.fp[postIndex]
+            return Boolean(post.me) || post.authorId === activeUser.id
+          })
+          .sort((first, second) => {
+            const firstTime = Date.parse(first.interaction.createdAt) || 0
+            const secondTime = Date.parse(second.interaction.createdAt) || 0
+            return secondTime - firstTime
+          })
+      }
+      window.openCommunityCreateMenu = () => {
+        window.open_(
+          `<section class="community-create-menu"><h2>Buat sesuatu</h2><button type="button" onclick="newPost()">Postingan Baru</button><button type="button" onclick="newStory()">Story Baru</button><button type="button" class="community-create-cancel" onclick="cl_()">Batal</button></section>`,
+        )
+      }
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub?.[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
@@ -1849,9 +1887,12 @@ function App() {
           ? panels[selected]()
           : '<div class="empty">Konten komunitas belum tersedia.</div>'
         const headerAction = selected === 0
-          ? '<button type="button" class="community-create-button" onclick="newPost()" aria-label="Buat postingan baru"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2.2"></path></svg></button>'
+          ? '<button type="button" class="community-create-button" onclick="openCommunityCreateMenu()" aria-label="Buat postingan atau story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2"></path></svg></button>'
           : '<span class="community-header-spacer" aria-hidden="true"></span>'
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header">${headerAction}<h1>Komunitas</h1><span class="community-header-spacer" aria-hidden="true"></span></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
+        const activityAction = selected === 0
+          ? `<button type="button" class="community-activity-button" onclick="openCommunityActivity()" aria-label="Aktivitas dan postingan disukai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" stroke-width="2"></path></svg>${getCommunityActivityEntries().length && !communityActivityViewed ? '<span class="community-activity-dot" aria-label="Aktivitas baru"></span>' : ''}</button>`
+          : '<span class="community-header-spacer" aria-hidden="true"></span>'
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header">${headerAction}<h1>Komunitas</h1>${activityAction}</header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -2593,6 +2634,7 @@ function App() {
 
       const initializeForUser = async (legacyState, user) => {
         isReady = false
+        communityActivityViewed = false
         stopTrackerNavigation(false)
         const loaded = await loadAppData(user.id)
         for (const [key, rows] of Object.entries(loaded.collections)) {
@@ -2952,6 +2994,39 @@ function App() {
           return `<p class="feed-comment-sheet-item ig-caption-row"><strong class="ig-caption-author">${socialEscape(authorName || 'Pengguna')}</strong> <span class="ig-caption-text">${socialEscape(text || '')}</span></p>`
         }).join('')
         return `<section class="feed-comments-sheet"><header><h2>Komentar</h2><button type="button" class="feed-sheet-close" aria-label="Tutup komentar" onclick="cl_()">×</button></header><div class="feed-comments-sheet-list">${commentRows || '<p class="feed-comments-empty">Belum ada komentar. Jadilah yang pertama berkomentar.</p>'}</div><form class="feed-comment-compose" onsubmit="event.preventDefault();feedCommentSubmit(${index})"><input id="feed-comment-input" maxlength="500" placeholder="Tambahkan komentar..." aria-label="Tulis komentar" required><button type="submit" aria-label="Kirim komentar">${I('arrowRight',18)}</button></form></section>`
+      }
+      window.openCommunityActivity = () => {
+        const activities = getCommunityActivityEntries()
+        const activityRows = activities.map(({ interaction, postIndex }) => {
+          const isLike = (interaction.type ?? interaction.kind) === 'like'
+          const activityText = isLike
+            ? 'menyukai postingan Anda'
+            : 'berkomentar pada postingan Anda'
+          const commentText = !isLike && interaction.text
+            ? `<span class="community-activity-comment">${socialEscape(interaction.text)}</span>`
+            : ''
+          return `<button type="button" class="community-activity-row" onclick="openCommunityActivityPost(${postIndex})"><span class="community-activity-avatar">${socialEscape(initials(interaction.authorName || 'Pengguna'))}</span><span class="community-activity-copy"><span><strong>${socialEscape(interaction.authorName || 'Pengguna')}</strong> ${activityText}</span>${commentText}<time>${formatFeedPostTime(interaction.createdAt)}</time></span></button>`
+        }).join('')
+        const likedPosts = (Array.isArray(state.fp) ? state.fp : [])
+          .map((post, index) => ({ post, index }))
+          .filter(({ post }) => post && typeof post === 'object' && post.k)
+        const likedRows = likedPosts.map(({ post, index }) =>
+          `<button type="button" class="community-activity-row community-liked-post" onclick="openCommunityActivityPost(${index})"><span class="community-activity-thumb">${socialEscape(initials(post.a || 'Pengguna'))}</span><span class="community-activity-copy"><strong>${socialEscape(post.a || 'Pengguna')}</strong><span>${socialEscape(post.txt || 'Postingan yang Anda sukai')}</span></span></button>`,
+        ).join('')
+        communityActivityViewed = true
+        document.querySelector('.community-activity-dot')?.remove()
+        window.open_(
+          `<section class="community-activity-sheet"><header><h2>Aktivitas &amp; Disukai</h2><button type="button" class="feed-sheet-close" aria-label="Tutup aktivitas" onclick="cl_()">×</button></header><div class="community-activity-list"><h3>Aktivitas</h3>${activityRows || '<p class="community-activity-empty">Belum ada suka atau komentar pada postingan Anda.</p>'}<h3>Postingan yang Disukai</h3>${likedRows || '<p class="community-activity-empty">Postingan yang Anda sukai akan muncul di sini.</p>'}</div></section>`,
+        )
+      }
+      window.openCommunityActivityPost = (index) => {
+        const post = (Array.isArray(state.fp) ? state.fp : [])[index]
+        if (!post) return
+        const postId = post.__rowId ?? post.id ?? index
+        window.cl_()
+        window.requestAnimationFrame(() => {
+          document.getElementById(`feed-post-${postId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
       }
       window.feed = () => {
         const stories = storyList()

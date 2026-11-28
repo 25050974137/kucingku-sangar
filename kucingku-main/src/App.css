@@ -4634,7 +4634,7 @@ body.native-app #ph {
 
 #prototype-root .community-header.page-header {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   box-sizing: border-box;
   margin: 0 0 8px;
@@ -4644,16 +4644,17 @@ body.native-app #ph {
 #prototype-root .community-header h1 {
   min-width: 0;
   margin: 0;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
 }
 
 #prototype-root .community-create-button,
+#prototype-root .community-activity-button,
 #prototype-root .community-header-spacer {
   display: grid;
-  width: 40px;
+  width: 44px;
   height: 36px;
   place-items: center;
 }
@@ -4671,9 +4672,24 @@ body.native-app #ph {
   transition: background-color 140ms ease;
 }
 
-#prototype-root .community-create-button svg {
-  width: 22px;
-  height: 22px;
+#prototype-root .community-activity-button {
+  position: relative;
+  justify-self: end;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  color: #0f172a;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+#prototype-root .community-create-button svg,
+#prototype-root .community-activity-button svg {
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -4682,13 +4698,176 @@ body.native-app #ph {
 }
 
 #prototype-root .community-create-button:hover,
-#prototype-root .community-create-button:focus-visible {
+#prototype-root .community-create-button:focus-visible,
+#prototype-root .community-activity-button:hover,
+#prototype-root .community-activity-button:focus-visible {
   background: #f1f5f9;
 }
 
-#prototype-root .community-create-button:focus-visible {
+#prototype-root .community-create-button:focus-visible,
+#prototype-root .community-activity-button:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
+}
+
+#prototype-root .community-activity-dot {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+#prototype-root .community-create-menu,
+#prototype-root .community-activity-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #0f172a;
+}
+
+#prototype-root .community-create-menu h2,
+#prototype-root .community-activity-sheet h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+#prototype-root .community-create-menu > button {
+  min-height: 46px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  padding: 0 14px;
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+#prototype-root .community-create-menu > button:hover,
+#prototype-root .community-create-menu > button:focus-visible {
+  background: #f8fafc;
+}
+
+#prototype-root .community-create-menu > .community-create-cancel {
+  min-height: 40px;
+  border-color: transparent;
+  color: #64748b;
+  text-align: center;
+}
+
+#prototype-root .community-activity-sheet {
+  max-height: min(78vh, 680px);
+}
+
+#prototype-root .community-activity-sheet > header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 10px;
+}
+
+#prototype-root .community-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px 0 8px;
+}
+
+#prototype-root .community-activity-list h3 {
+  margin: 6px 0 0;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#prototype-root .community-activity-row {
+  display: flex;
+  width: 100%;
+  min-height: 54px;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 6px;
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+#prototype-root .community-activity-row:hover,
+#prototype-root .community-activity-row:focus-visible {
+  background: #f8fafc;
+}
+
+#prototype-root .community-activity-avatar,
+#prototype-root .community-activity-thumb {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#prototype-root .community-activity-thumb {
+  border-radius: 8px;
+}
+
+#prototype-root .community-activity-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#prototype-root .community-activity-copy > span,
+#prototype-root .community-activity-copy > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#prototype-root .community-activity-copy strong {
+  color: #0f172a;
+}
+
+#prototype-root .community-activity-copy time {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+#prototype-root .community-activity-comment {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: #64748b;
+}
+
+#prototype-root .community-activity-empty {
+  margin: 0;
+  padding: 8px 2px;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 #prototype-root .community-tabs {
