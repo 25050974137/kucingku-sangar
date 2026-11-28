@@ -7,6 +7,19 @@ function database() {
   return supabase
 }
 
+function isIndonesiaCoordinate(latitude, longitude) {
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -11.5 &&
+    lat <= 6.5 &&
+    lon >= 94.5 &&
+    lon <= 141.5
+  )
+}
+
 export async function requestPlacesProxy(payload, signal) {
   const { data, error } = await database().functions.invoke('places-proxy', {
     body: payload,
@@ -38,7 +51,9 @@ export async function searchPlaceSuggestions(query, signal) {
   if (!Array.isArray(data.suggestions)) {
     throw new Error('Layanan saran lokasi tidak mengembalikan daftar yang valid.')
   }
-  return data.suggestions
+  return data.suggestions.filter((suggestion) =>
+    isIndonesiaCoordinate(suggestion?.latitude, suggestion?.longitude),
+  )
 }
 
 export async function geocodePlace(query, signal) {
@@ -51,7 +66,14 @@ export async function geocodePlace(query, signal) {
     signal,
   )
   if (!data.location) throw new Error('Lokasi tidak ditemukan di Indonesia.')
-  return data.location
+  if (!isIndonesiaCoordinate(data.location.latitude, data.location.longitude)) {
+    throw new Error('Koordinat lokasi tidak valid atau berada di luar Indonesia.')
+  }
+  return {
+    ...data.location,
+    latitude: Number(data.location.latitude),
+    longitude: Number(data.location.longitude),
+  }
 }
 
 export async function fetchPetPlaces(

@@ -3240,7 +3240,7 @@ function App() {
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><div class="page-title-block"><h1>Komunitas</h1><p class="subtitle">Terhubung dengan sesama pecinta kucing &amp; layanan terdekat</p></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn s o community-message-button" aria-label="Buka pesan" onclick="openInbox()">Pesan</button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
