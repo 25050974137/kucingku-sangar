@@ -204,6 +204,7 @@ let clinicMapCenterButton
 let clinicMapSearchAreaButton
 let clinicMapSearchReference
 let clinicMapSearchReferenceZoom
+let clinicMapLastTarget
 let clinicMapProgrammaticMoveUntil = 0
 let clinicMapUserMoved = false
 
@@ -739,6 +740,7 @@ function removeClinicMap() {
   clinicMapSearchAreaButton = undefined
   clinicMapSearchReference = undefined
   clinicMapSearchReferenceZoom = undefined
+  clinicMapLastTarget = undefined
   clinicMapProgrammaticMoveUntil = 0
   clinicMapUserMoved = false
 }
@@ -784,6 +786,11 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps', use
       doubleClickZoom: true,
       boxZoom: true,
     }).setView(coordinates, 13, { animate: false })
+    clinicMapLastTarget = {
+      latitude: coordinates[0],
+      longitude: coordinates[1],
+      source: centerSource,
+    }
     L.tileLayer(
       import.meta.env.VITE_MAP_TILE_URL ||
         'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -850,16 +857,20 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps', use
       updateClinicMapSearchAreaButton()
     }
     clinicMap.on('moveend zoomend', updateSearchArea)
-  } else if (!route && !clinicMapUserMoved) {
-    const currentCenter = clinicMap.getCenter()
-    if (
-      distanceMeters(
-        { latitude: currentCenter.lat, longitude: currentCenter.lng },
-        center,
-      ) > 1
-    ) {
+  } else if (!route) {
+    const targetChanged =
+      !clinicMapLastTarget ||
+      distanceMeters(clinicMapLastTarget, center) > 100
+    const sourceChanged = clinicMapLastTarget?.source !== centerSource
+    if (targetChanged && (!clinicMapUserMoved || sourceChanged)) {
       noteClinicMapProgrammaticMove(clinicMap, center, clinicMap.getZoom())
-      clinicMap.flyTo(coordinates, clinicMap.getZoom(), { duration: 0.8 })
+      clinicMap.setView(coordinates, clinicMap.getZoom(), { animate: false })
+      clinicMapUserMoved = false
+    }
+    clinicMapLastTarget = {
+      latitude: coordinates[0],
+      longitude: coordinates[1],
+      source: centerSource,
     }
   }
   clinicMapMarkers.clearLayers()
@@ -1081,6 +1092,7 @@ function emptyLegacyData(state) {
   state.clinicErrorStage = ''
   state.clinicLocationWarning = ''
   state.clinicSourceWarning = ''
+  state.clinicDataSource = 'Menunggu data'
   state.clinicQuery = ''
   state.clinicSuggestions = []
   state.clinicSuggestionsLoading = false
@@ -2617,6 +2629,7 @@ function App() {
           latitude,
           longitude,
           distanceKm,
+          source: element.source === 'fallback' ? 'fallback' : 'api',
         }
       }
       const sortClinicsFrom = (center) => {
@@ -2628,7 +2641,8 @@ function App() {
           .filter(
             (place) =>
               isValidPetPlace(place) &&
-              place.distanceKm <= (Number(state.clinicRadiusKm) || clinicSearchRadiusKm),
+              (place.source === 'fallback' ||
+                place.distanceKm <= (Number(state.clinicRadiusKm) || clinicSearchRadiusKm)),
           )
           .sort((first, second) => first.distanceKm - second.distanceKm)
       }
@@ -2654,6 +2668,7 @@ function App() {
         state.clinicError = ''
         state.clinicErrorStage = ''
         state.clinicSourceWarning = ''
+        state.clinicDataSource = 'Memuat data'
         window.R()
         let searchCenter = center
         try {
@@ -2673,6 +2688,9 @@ function App() {
           }
           lastClinicFetchCenter = searchCenter
           state.clinicSourceWarning = (response.warnings ?? []).join(' ')
+          state.clinicDataSource = response.sources?.fallback
+            ? 'Fallback OSM'
+            : 'API'
           const currentCenter =
             source === 'gps' &&
             !String(state.clinicQuery ?? '').trim() &&
@@ -2714,6 +2732,7 @@ function App() {
           state.clinicError = error instanceof Error
             ? error.message
             : 'Pencarian tempat sementara tidak tersedia. Periksa koneksi lalu coba lagi.'
+          state.clinicDataSource = 'Tidak tersedia'
         } finally {
           window.clearTimeout(timeoutId)
           if (requestId === clinicRequestId) {
@@ -3456,7 +3475,7 @@ function App() {
           : (state.clinics ?? [])
         const places = candidates.filter((place) =>
           isValidPetPlace(place) && selectedCategories.includes(categoryFor(place)) &&
-          Number(place.distanceKm ?? 0) <= radiusKm &&
+          (place.source === 'fallback' || Number(place.distanceKm ?? 0) <= radiusKm) &&
           (!state.clinicOpenNowOnly || place.openingStatus === 'Buka'),
         ).sort((first, second) => Number(first.distanceKm) - Number(second.distanceKm))
         const selectedPlace = places.find((place) => place.id === state.clinicSelectedPlaceId) ?? candidates.find((place) => place.id === state.clinicSelectedPlaceId)
@@ -3487,6 +3506,17 @@ function App() {
         const locationWarning = state.clinicLocationWarning
           ? `<div class="clinic-location-warning" role="status">${clinicEscape(state.clinicLocationWarning)}</div>`
           : ''
+        const statusCenter =
+          state.clinicSearchCenter ??
+          state.clinicCenter ??
+          state.userLocation ??
+          DEFAULT_CLINIC_LOCATION
+        const statusLatitude = Number(statusCenter.latitude ?? statusCenter.lat)
+        const statusLongitude = Number(statusCenter.longitude ?? statusCenter.lon)
+        const statusCoordinates = Number.isFinite(statusLatitude) && Number.isFinite(statusLongitude)
+          ? `${statusLatitude.toFixed(4)}, ${statusLongitude.toFixed(4)}`
+          : 'belum tersedia'
+        const dataStatus = `<div class="clinic-data-status" role="status">v2.2 · Lokasi: ${statusCoordinates} · Sumber: ${clinicEscape(state.clinicDataSource || 'Menunggu data')} · ${places.length} tempat</div>`
         const markerMap = '<div id="clinic-map" class="clinic-map" role="application" aria-label="Peta klinik hewan, pet shop, dan grooming; © OpenStreetMap contributors"></div>'
         const reviews = state.clinicReviews ?? []
         const reviewSummary = reviews.length
@@ -3517,7 +3547,7 @@ function App() {
           <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div></div>
           ${offlineStatus}${sourceWarning}${locationWarning}${errorStatus}${loadingStatus}
           <div class="clinic-map-wrap">${markerMap}</div>
-          <div class="clinic-results-list" aria-label="Daftar klinik dan layanan hewan">${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></div>`
+          <div class="clinic-results-list" aria-label="Daftar klinik dan layanan hewan">${dataStatus}${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></div>`
       }
       window.clinicCloseDetail = () => {
         state.clinicSelectedPlaceId = null
@@ -4224,7 +4254,8 @@ function App() {
               return (
                 isValidPetPlace(place) &&
                 categories.includes(category) &&
-                Number(place.distanceKm ?? 0) <= radiusKm &&
+                (place.source === 'fallback' ||
+                  Number(place.distanceKm ?? 0) <= radiusKm) &&
                 (!state.clinicOpenNowOnly || place.openingStatus === 'Buka')
               )
             },

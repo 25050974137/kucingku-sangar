@@ -1,6 +1,41 @@
 import { supabase } from './supabase'
 import { fetchPetDirectoryByCity } from './gemini'
 
+export const FALLBACK_DIRECTORY_SNAPSHOT = '2026-11-28'
+
+export const FALLBACK_PET_PLACES = [
+  { osmType: 'N', osmId: '6433952926', name: 'Klinik & Salon Hewan Cika', category: 'Klinik Hewan', latitude: -7.2782383, longitude: 112.7592058, address: '14, Gubeng Kertajaya XI, Airlangga, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '6433952925', name: 'Klinik Hewan - Puppy', category: 'Klinik Hewan', latitude: -7.286381, longitude: 112.7526857, address: '27, Jalan Pucang Kerep, Pucang Sewu, Surabaya', city: 'Surabaya' },
+  { osmType: 'W', osmId: '451669618', name: 'UPTD Klinik Hewan', category: 'Klinik Hewan', latitude: -7.2303357, longitude: 112.7265772, address: 'Jalan Ikan Teri, Perak Barat, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '6433684503', name: 'Klinik Hewan drh. M. Herry Susanto', category: 'Klinik Hewan', latitude: -7.2985924, longitude: 112.7582644, address: '24a, Jalan Barata Jaya 12, Baratajaya, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '6390624701', name: 'Klinik Hewan K and P Clinic', category: 'Klinik Hewan', latitude: -7.2699394, longitude: 112.731262, address: '691, Jalan Wonorejo III, Wonorejo, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '6434267541', name: 'Klinik Hewan - Drh. Supriyono', category: 'Klinik Hewan', latitude: -7.2870557, longitude: 112.7518613, address: '11, Jalan Kalibokor Selatan, Pucang Sewu, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '6434251962', name: 'Klinik Hewan - Little Paw', category: 'Klinik Hewan', latitude: -7.3044718, longitude: 112.7570845, address: '15, Jalan Barata Jaya XVII, Baratajaya, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '4791107622', name: 'Miko Petshop & Vet', category: 'Petshop', latitude: -7.3228227, longitude: 112.7764054, address: 'Jalan Rungkut Alang Alang, Kali Rungkut, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '12751737877', name: 'Klinik Hewan Satwa Sehat', category: 'Klinik Hewan', latitude: -7.9548433, longitude: 112.5947227, address: 'Jalan Raya Candi V, Karangbesuki, Malang', city: 'Malang' },
+  { osmType: 'N', osmId: '12789353468', name: 'WinadiVet Petcare', category: 'Klinik Hewan', latitude: -7.9736063, longitude: 112.6134619, address: 'Jalan Raya Dieng, Bareng, Malang', city: 'Malang' },
+  { osmType: 'N', osmId: '13728685967', name: 'Sohib Petshop', category: 'Petshop', latitude: -6.2158393, longitude: 106.8421762, address: 'Jalan Minangkabau Dalam, Setiabudi, Jakarta', city: 'Jakarta' },
+  { osmType: 'N', osmId: '4443574206', name: 'Calico Petshop', category: 'Petshop', latitude: -6.2861268, longitude: 106.8189233, address: 'Jalan Ampera Raya, Pasar Minggu, Jakarta', city: 'Jakarta' },
+  { osmType: 'N', osmId: '11424083861', name: 'BB Petshop', category: 'Grooming', latitude: -6.1739792, longitude: 106.7801197, address: '1a, Jalan Tanjung Duren Barat I, Grogol Petamburan, Jakarta Barat', city: 'Jakarta' },
+  { osmType: 'N', osmId: '13605932819', name: 'Glory Petshop & Glory Pet Clinic', category: 'Klinik Hewan', latitude: -6.1737094, longitude: 106.7815123, address: '19c, Jalan Tanjung Duren Barat I, Grogol Petamburan, Jakarta Barat', city: 'Jakarta' },
+  { osmType: 'N', osmId: '3809369310', name: 'Dago Petshop & Groom', category: 'Petshop', latitude: -6.8678667, longitude: 107.6204346, address: 'Jalan Ir. H. Djuanda, Dago, Bandung', city: 'Bandung' },
+  { osmType: 'W', osmId: '1181063946', name: 'Indo Petshop', category: 'Petshop', latitude: -6.959751, longitude: 107.6947431, address: '32, Ruby Commercial, Summarecon Bandung', city: 'Bandung' },
+  { osmType: 'N', osmId: '6801093290', name: 'Jangki Petshop', category: 'Petshop', latitude: -6.944214, longitude: 107.6418101, address: 'Jalan H. Ibrahim Adjie, Binong, Bandung', city: 'Bandung' },
+  { osmType: 'N', osmId: '9807895293', name: 'Petshop Browny Persian', category: 'Petshop', latitude: -7.7515725, longitude: 110.4355134, address: 'Jalan Stadion Baru, Maguwoharjo, Sleman', city: 'Yogyakarta' },
+  { osmType: 'W', osmId: '530982792', name: 'Pet Shop', category: 'Petshop', latitude: -7.7045442, longitude: 110.4124264, address: 'Jalan Kaliurang, Sardonoharjo, Sleman', city: 'Yogyakarta' },
+  { osmType: 'W', osmId: '531010537', name: 'Mochi Mochi Petshop', category: 'Petshop', latitude: -7.8222276, longitude: 110.4172098, address: '9, Jalan Gilang Raya, Baturetno, Bantul', city: 'Yogyakarta' },
+]
+
+const FALLBACK_AREAS = [
+  { name: 'Surabaya', latitude: -7.2575, longitude: 112.7521 },
+  { name: 'Mojokerto', latitude: -7.4722, longitude: 112.4336 },
+  { name: 'Sidoarjo', latitude: -7.4478, longitude: 112.7183 },
+  { name: 'Malang', latitude: -7.9666, longitude: 112.6326 },
+  { name: 'Jakarta', latitude: -6.2088, longitude: 106.8456 },
+  { name: 'Bandung', latitude: -6.9175, longitude: 107.6191 },
+  { name: 'Yogyakarta', latitude: -7.7956, longitude: 110.3695 },
+]
+
 function database() {
   if (!supabase) {
     throw new Error('Supabase belum dikonfigurasi untuk layanan Klinik.')
@@ -57,6 +92,58 @@ function mapDirectoryPlace(place, center, radiusKm) {
       name: place.name,
       category: place.category,
       'addr:full': place.address,
+    },
+  }
+}
+
+function fallbackLocationForQuery(query, latitude, longitude) {
+  const normalizedQuery = String(query ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('id-ID')
+  const area = FALLBACK_AREAS.find((candidate) =>
+    normalizedQuery.includes(candidate.name.toLocaleLowerCase('id-ID')),
+  )
+  if (area) {
+    return {
+      label: String(query).trim(),
+      cityName: area.name,
+      latitude: area.latitude,
+      longitude: area.longitude,
+    }
+  }
+  if (isIndonesiaCoordinate(latitude, longitude)) {
+    return {
+      label: String(query).trim(),
+      cityName: String(query).trim(),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+    }
+  }
+  return null
+}
+
+function mapFallbackPetPlace(place, center) {
+  const distance = distanceKm(center, place)
+  const categoryTag =
+    place.category === 'Klinik Hewan'
+      ? { amenity: 'veterinary' }
+      : place.category === 'Grooming'
+        ? { shop: 'pet_grooming' }
+        : { shop: 'pet' }
+  return {
+    type: place.osmType === 'W' ? 'way' : 'node',
+    id: place.osmId,
+    lat: place.latitude,
+    lon: place.longitude,
+    distanceKm: distance,
+    source: 'fallback',
+    tags: {
+      ...categoryTag,
+      name: place.name,
+      category: place.category,
+      'addr:full': place.address,
+      'source:ref': `https://www.openstreetmap.org/${place.osmType === 'W' ? 'way' : 'node'}/${place.osmId}`,
     },
   }
 }
@@ -165,7 +252,6 @@ async function fetchDirectPetPlaces(center, radiusKm, areaName, signal) {
       const url = new URL('https://photon.komoot.io/api/')
       url.searchParams.set('q', query)
       url.searchParams.set('limit', '20')
-      url.searchParams.set('lang', 'id')
       url.searchParams.set('lat', String(center.latitude))
       url.searchParams.set('lon', String(center.longitude))
       url.searchParams.set('location_bias_scale', '0.3')
@@ -295,7 +381,6 @@ export async function geocodePlace(query, signal, bias = null) {
   const photonUrl = new URL('https://photon.komoot.io/api/')
   photonUrl.searchParams.set('q', normalizedQuery)
   photonUrl.searchParams.set('limit', '10')
-  photonUrl.searchParams.set('lang', 'id')
   photonUrl.searchParams.set('bbox', '94.5,-11.5,141.5,6.5')
   if (bias && isIndonesiaCoordinate(bias.latitude, bias.longitude)) {
     photonUrl.searchParams.set('lat', String(bias.latitude))
@@ -361,7 +446,6 @@ export async function reverseGeocodePlace(latitude, longitude, signal) {
   const photonUrl = new URL('https://photon.komoot.io/reverse')
   photonUrl.searchParams.set('lat', String(lat))
   photonUrl.searchParams.set('lon', String(lon))
-  photonUrl.searchParams.set('lang', 'id')
   const [nominatimResult, photonResult] = await Promise.allSettled([
     requestPlacesProxy(
       { action: 'reverse', latitude: lat, longitude: lon, zoom: 14 },
@@ -419,6 +503,7 @@ export async function reverseGeocodePlace(latitude, longitude, signal) {
 
 export async function searchNearbyPetPlaces({ lat, lon, queryText = '' }, signal) {
   let location
+  const locationWarnings = []
   const query = String(queryText ?? '').trim()
   if (query) {
     try {
@@ -427,8 +512,15 @@ export async function searchNearbyPetPlaces({ lat, lon, queryText = '' }, signal
         longitude: Number(lon),
       })
     } catch (error) {
-      if (error instanceof Error) error.stage = 'geocode'
-      throw error
+      if (signal?.aborted) throw error
+      location = fallbackLocationForQuery(query, lat, lon)
+      if (!location) {
+        if (error instanceof Error) error.stage = 'geocode'
+        throw error
+      }
+      locationWarnings.push(
+        'Geocoding tidak tersedia; lokasi cadangan area digunakan. Periksa pin sebelum berangkat.',
+      )
     }
   } else {
     const latitude = Number(lat)
@@ -446,14 +538,16 @@ export async function searchNearbyPetPlaces({ lat, lon, queryText = '' }, signal
   }
 
   try {
+    const result = await fetchPetPlaces({
+      latitude: location.latitude,
+      longitude: location.longitude,
+      radiusKm: 10,
+      cityName: location.cityName || query,
+    }, signal)
     return {
-      ...(await fetchPetPlaces({
-        latitude: location.latitude,
-        longitude: location.longitude,
-        radiusKm: 10,
-        cityName: location.cityName || query,
-      }, signal)),
+      ...result,
       location,
+      warnings: [...locationWarnings, ...(result.warnings ?? [])],
     }
   } catch (error) {
     if (error instanceof Error) {
@@ -558,9 +652,7 @@ export async function fetchPetPlaces(
         : 'Gemini Search tidak tersedia.',
     )
   }
-  if (failedSources.length === 2) {
-    throw new Error(failedSources.join(' '))
-  }
+  sourceErrors.push(...failedSources)
 
   const uniqueElements = []
   const knownIds = new Set()
@@ -592,8 +684,16 @@ export async function fetchPetPlaces(
   }
   uniqueElements.sort((a, b) => a.distanceKm - b.distanceKm)
 
-  if (!uniqueElements.length && !sourceErrors.length) {
-    sourceErrors.push('Sumber peta dan direktori tidak menemukan tempat dengan koordinat valid dalam radius 10 km.')
+  const fallbackUsed = uniqueElements.length === 0
+  if (fallbackUsed) {
+    uniqueElements.push(
+      ...FALLBACK_PET_PLACES
+        .map((place) => mapFallbackPetPlace(place, center))
+        .sort((a, b) => a.distanceKm - b.distanceKm),
+    )
+    sourceErrors.push(
+      `API tidak menemukan tempat dalam radius ${radius} km. Menampilkan direktori cadangan OpenStreetMap snapshot ${FALLBACK_DIRECTORY_SNAPSHOT}; status operasional belum terverifikasi.`,
+    )
   }
   if (sourceErrors.length) {
     console.warn('Sebagian sumber pencarian Klinik tidak tersedia.', sourceErrors)
@@ -605,6 +705,7 @@ export async function fetchPetPlaces(
     sources: {
       overpassAndPhoton: osmResult.status === 'fulfilled',
       geminiSearch: directoryResult.status === 'fulfilled',
+      fallback: fallbackUsed,
     },
   }
 }

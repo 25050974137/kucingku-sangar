@@ -1,5 +1,5 @@
-const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']
-const RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504])
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
+const RETRYABLE_STATUSES = new Set([400, 404, 429, 500, 502, 503, 504])
 const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
 Tetap jawab hanya pertanyaan tentang kucing/hewan peliharaan, kesehatan umum, nutrisi, perilaku, perawatan, atau penggunaan aplikasi KucingKu. Jika topiknya di luar cakupan ini, tolak dengan sopan dan arahkan kembali ke topik yang sesuai.
@@ -65,6 +65,7 @@ async function requestGeminiModel(model, apiKey, requestBody, externalSignal) {
     )
   } catch (error) {
     if (externalSignal?.aborted) throw error
+    console.error(`Gemini request failed for model ${model}.`, error)
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error('Koneksi ke Asisten KucingKu terlalu lama. Periksa jaringan lalu coba lagi.')
     }
@@ -78,6 +79,7 @@ async function requestGeminiModel(model, apiKey, requestBody, externalSignal) {
 export async function generateGeminiText(prompt, history = [], catContext = {}) {
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY
   if (!apiKey) {
+    console.error('Gemini text generation is unavailable: VITE_GEMINI_API_KEY is empty.')
     throw new Error('Kunci Gemini belum tersedia. Tambahkan VITE_GEMINI_API_KEY ke konfigurasi aplikasi dan muat ulang.')
   }
 
@@ -98,19 +100,11 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
     generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
   }
   let response
+  let selectedModel = ''
   for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
     const model = GEMINI_MODELS[index]
-    const requestBody =
-      model === 'gemini-3.8-flash'
-        ? {
-            ...baseRequestBody,
-            generationConfig: {
-              ...baseRequestBody.generationConfig,
-              thinkingConfig: { thinkingLevel: 'low' },
-            },
-          }
-        : baseRequestBody
-    response = await requestGeminiModel(model, apiKey, requestBody)
+    selectedModel = model
+    response = await requestGeminiModel(model, apiKey, baseRequestBody)
     if (!RETRYABLE_STATUSES.has(response.status) || index === GEMINI_MODELS.length - 1) break
     await new Promise((resolve) => setTimeout(resolve, 800))
   }
@@ -123,6 +117,7 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
   }
 
   if (!response.ok) {
+    console.error(`Gemini text request failed with HTTP ${response.status} on ${selectedModel}.`, payload?.error?.message)
     throw getApiError(response.status, payload?.error?.message)
   }
 
@@ -145,6 +140,7 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
 export async function fetchPetDirectoryByCity(areaName, latitude, longitude, signal) {
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY
   if (!apiKey) {
+    console.error('Gemini Search Grounding is unavailable: VITE_GEMINI_API_KEY is empty.')
     throw new Error('Kunci Gemini belum tersedia untuk pencarian direktori Klinik.')
   }
   const lat = Number(latitude)
@@ -162,23 +158,25 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
 
   const locationName = String(areaName ?? '').trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
   const requestBody = {
-      contents: [{
-        role: 'user',
-        parts: [{
-          text: `Gunakan Google Search Grounding untuk mencari tempat usaha nyata yang masih beroperasi di sekitar ${locationName}, Indonesia, berpusat pada koordinat ${lat}, ${lon}. Cari 8 sampai 12 tempat yang beragam dari klinik hewan, petshop, dan grooming. Jangan mengarang nama, alamat, atau koordinat; hanya sertakan tempat yang dapat diverifikasi melalui hasil pencarian. Koordinat harus berupa latitude dan longitude tempat tersebut, bukan pusat kota. Alamat harus menyebut jalan bila tersedia. Jika suatu tempat atau koordinat tidak dapat diverifikasi, jangan sertakan. Kembalikan hanya JSON dengan bentuk {"places":[{"name":"...","category":"Klinik Hewan|Petshop|Grooming","latitude":-7.2,"longitude":112.7,"address":"..."}]}.`,
-        }],
+    contents: [{
+      role: 'user',
+      parts: [{
+        text: `Gunakan Google Search Grounding untuk mencari tempat usaha nyata yang masih beroperasi di sekitar ${locationName}, Indonesia, berpusat pada koordinat ${lat}, ${lon}. Cari 8 sampai 12 tempat yang beragam dari klinik hewan, petshop, dan grooming. Jangan mengarang nama, alamat, atau koordinat; hanya sertakan tempat yang dapat diverifikasi melalui hasil pencarian. Koordinat harus berupa latitude dan longitude tempat tersebut, bukan pusat kota. Alamat harus menyebut jalan bila tersedia. Jika suatu tempat atau koordinat tidak dapat diverifikasi, jangan sertakan. Kembalikan hanya JSON dengan bentuk {"places":[{"name":"...","category":"Klinik Hewan|Petshop|Grooming","latitude":-7.2,"longitude":112.7,"address":"..."}]}.`,
       }],
-      tools: [{ google_search: {} }],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 4096,
-        responseMimeType: 'application/json',
-      },
-    }
+    }],
+    tools: [{ google_search: {} }],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: 4096,
+      responseMimeType: 'application/json',
+    },
+  }
   let response
+  let selectedModel = ''
   for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
+    selectedModel = GEMINI_MODELS[index]
     response = await requestGeminiModel(
-      GEMINI_MODELS[index],
+      selectedModel,
       apiKey,
       requestBody,
       signal,
@@ -196,6 +194,7 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
     throw new Error('Direktori Gemini menerima respons yang tidak dapat dibaca.')
   }
   if (!response.ok) {
+    console.error(`Gemini Search Grounding request failed with HTTP ${response.status} on ${selectedModel}.`, payload?.error?.message)
     throw getApiError(response.status, payload?.error?.message)
   }
 

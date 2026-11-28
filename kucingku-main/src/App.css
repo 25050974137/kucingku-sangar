@@ -2325,6 +2325,13 @@ body.native-app #ph {
   padding-bottom: 12px;
 }
 
+#prototype-root .clinic-data-status {
+  color: var(--m);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 #prototype-root .clinic-result-main {
   display: flex;
   min-width: 0;

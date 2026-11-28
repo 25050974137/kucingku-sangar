@@ -121,7 +121,6 @@ async function searchPhoton(
   const url = new URL('https://photon.komoot.io/api/')
   url.searchParams.set('q', query)
   url.searchParams.set('limit', String(limit))
-  url.searchParams.set('lang', 'id')
   url.searchParams.set('bbox', indonesiaBounds)
   if (bias && validCoordinate(bias.latitude, bias.longitude)) {
     url.searchParams.set('lat', String(bias.latitude))
