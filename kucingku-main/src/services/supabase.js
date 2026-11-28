@@ -81,6 +81,11 @@ function normalizePublicRecord(collection, payload, ownerId, userId) {
       return { ...payload, me: ownerId === userId ? 1 : 0, authorId: ownerId }
     }
     if (collection === 'stories') return { ...payload, me: ownerId === userId ? 1 : 0 }
+    if (collection === 'ad') {
+      const normalized = { ...payload, own: ownerId === userId ? 1 : 0 }
+      Object.defineProperty(normalized, 'ownerId', { value: ownerId, configurable: true })
+      return normalized
+    }
     return payload
   }
   const row = [...payload]
@@ -90,6 +95,7 @@ function normalizePublicRecord(collection, payload, ownerId, userId) {
     row.me = ownerId === userId ? 1 : 0
   } else if (collection === 'ad') {
     row[5] = ownerId === userId ? 1 : 0
+    Object.defineProperty(row, 'ownerId', { value: ownerId, configurable: true })
   }
   return row
 }

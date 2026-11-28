@@ -2500,28 +2500,40 @@ function App() {
         }
         if (!clinicViewActive) {
           clinicViewActive = true
-          if (!state.userLocation) {
-            state.clinicLocationSource = 'gps'
-            state.clinicLocating = true
-            state.clinicError = ''
-            state.clinicErrorStage = ''
-            requestUserClinicLocation()
-            window.R()
-            return
+          if (!state.userLocation && !state.clinicSearchCenter && !state.clinicCenter) {
+            state.clinicSearchCenter = DEFAULT_TRACKER_LOCATION
+            state.clinicCenter = DEFAULT_TRACKER_LOCATION
+            state.clinicLocationSource = 'manual'
           }
         }
         if (state.clinicLocationSource === 'manual') {
+          const center =
+            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_TRACKER_LOCATION
           if (
             !state.clinicLoading &&
             !state.clinicsLoaded &&
-            !state.clinicError &&
-            state.clinicCenter
+            !state.clinicError
           ) {
-            void loadClinicsAt(state.clinicCenter, 'manual')
+            void loadClinicsAt(center, 'manual')
           }
           return
         }
-        if (!state.userLocation) return
+        if (
+          !state.userLocation &&
+          state.clinicLocationSource === 'gps' &&
+          state.clinicLocating
+        ) return
+        if (!state.userLocation) {
+          const center =
+            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_TRACKER_LOCATION
+          state.clinicLocationSource = 'manual'
+          state.clinicCenter = center
+          state.clinicSearchCenter = center
+          if (!state.clinicLoading && !state.clinicsLoaded && !state.clinicError) {
+            void loadClinicsAt(center, 'manual')
+          }
+          return
+        }
         const center = {
           latitude: Number(state.userLocation.latitude),
           longitude: Number(state.userLocation.longitude),
@@ -3075,9 +3087,7 @@ function App() {
         const loadingStatus = state.clinicLoading || state.clinicLocating
           ? '<div class="clinic-loading" role="status"><span class="clinic-loading-spinner" aria-hidden="true"></span>Mencari lokasi dan tempat di sekitar…</div>' : ''
         const offlineStatus = navigator.onLine ? '' : '<div class="clinic-error" role="status">Koneksi offline. Hasil yang tersimpan mungkin masih dapat dilihat.</div>'
-        const markerMap = state.clinicSearchCenter
-          ? '<div id="clinic-map" class="clinic-map" role="application" aria-label="Peta klinik hewan, pet shop, dan grooming; © OpenStreetMap contributors"></div>'
-          : '<div class="clinic-map-placeholder">Cari kota atau alamat untuk melihat peta dan tempat di sekitarnya.</div>'
+        const markerMap = '<div id="clinic-map" class="clinic-map" role="application" aria-label="Peta klinik hewan, pet shop, dan grooming; © OpenStreetMap contributors"></div>'
         const reviews = state.clinicReviews ?? []
         const reviewSummary = reviews.length
           ? `<div class="clinic-review-summary">${(reviews.reduce((sum, review) => sum + Number(review.rating), 0) / reviews.length).toFixed(1)} / 5 · ${reviews.length} ulasan KucingKu</div>`
@@ -3100,7 +3110,7 @@ function App() {
           <span class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><small>${categoryFor(place)} · ${Number(place.distanceKm || 0).toFixed(1)} km · ${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingStatus === 'Tidak diketahui' ? 'Jam buka tidak tersedia' : place.openingStatus}</small></span></button>`).join('')
         const empty = !state.clinicLoading && !state.clinicError && !state.clinicLocating ? '<div class="clinic-empty">Belum ada data di area ini, coba perbesar jarak atau pindah lokasi.</div>' : ''
         const position = ['collapsed', 'half', 'full'].includes(state.clinicSheetPosition) ? state.clinicSheetPosition : 'collapsed'
-        return `<div class="clinic-screen"><p class="clinic-permission-note">Gunakan lokasi saya untuk mencari di sekitar Anda, atau ketik kota, jalan, tempat, dan alamat. Lokasi manual tetap berfungsi tanpa izin GPS.</p>
+        return `<div class="clinic-screen"><p class="clinic-permission-note">Cari klinik, petshop, dan grooming berdasarkan lokasi. Peta tetap dapat digunakan tanpa izin GPS.</p>
           <div class="clinic-search" role="search"><button type="button" class="clinic-location-button" aria-label="Gunakan lokasi saya" title="Gunakan lokasi saya" onclick="clinicUseLocation()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
           <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota, jalan, tempat, atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, tempat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
           <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div><button type="button" class="btn s o clinic-saved-button" onclick="clinicToggleSaved()">${state.clinicShowSaved ? 'Hasil terdekat' : 'Tersimpan'}</button></div>
@@ -3128,17 +3138,34 @@ function App() {
         state.sub[1] = index
         window.R()
       }
+      window.openCommunityMapQuery = (query) => {
+        const location = String(query ?? '').trim()
+        if (!location) {
+          window.toast('Lokasi belum dicantumkan pada postingan ini.')
+          return
+        }
+        state.tab = 3
+        state.sub[1] = 2
+        state.clinicQuery = location
+        window.R()
+        window.setTimeout(() => {
+          const input = document.querySelector('#clinic-query')
+          if (!input) return
+          input.value = location
+          void window.clinicSearch?.()
+        }, 0)
+      }
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
-        const labels = ['Feed', 'Adopsi', 'Klinik']
+        const labels = ['Feed', 'Adopsi', 'Peta & Klinik']
         const tabs = labels
           .map(
             (label, index) =>
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<div class="r sb" style="margin-bottom:14px"><h1>Komunitas</h1><button class="btn s o" onclick="openInbox()" aria-label="Pesan langsung">Pesan</button></div><div class="seg" role="tablist">${tabs}</div><div role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div>`
+        return `<section class="community-screen" aria-label="Komunitas"><header class="community-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn s community-post-button" onclick="newPost()" aria-label="Buat postingan">+ Posting</button><button type="button" class="btn s o community-message-button" onclick="openInbox()" aria-label="Pesan langsung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Pesan</span></button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></section>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -3789,7 +3816,8 @@ function App() {
         const clinicCenter =
           state.clinicSearchCenter ??
           state.clinicCenter ??
-          state.userLocation
+          state.userLocation ??
+          DEFAULT_TRACKER_LOCATION
         if (
           currentClinicMap &&
           state.tab === 3 &&
@@ -4295,6 +4323,19 @@ function App() {
             return Number.isFinite(created) && created <= Date.now() && Date.now() - created < 86400000
           })
           .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      const originalCommunityFeed = window.feed
+      window.feed = () => {
+        const stories = storyList()
+        const ownStory = stories.find((story) => story.me)
+        const storyEntries = stories
+          .filter((story) => story.__rowId !== ownStory?.__rowId)
+          .map((story) => `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(story.__rowId)}')" aria-label="Lihat story ${socialEscape(story.authorName || 'Pengguna')}"><span class="story-ring"><span class="story-avatar">${story.photo ? `<img src="${socialEscape(story.photo)}" alt="">` : socialEscape(initials(story.authorName))}</span></span><span class="story-label">${socialEscape(story.authorName || 'Pengguna')}</span></button>`)
+          .join('')
+        const ownStoryEntry = ownStory
+          ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Story Anda</span></button>`
+          : `<button type="button" class="story-entry" onclick="newStory()" aria-label="Buat story"><span class="story-ring add"><span aria-hidden="true">+</span></span><span class="story-label">Story Anda</span></button>`
+        return `<section class="community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${ownStoryEntry}${storyEntries || '<span class="community-stories-empty">Belum ada story baru.</span>'}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
+      }
       const closeStoryTimer = () => window.clearTimeout(storyTimer)
       const initials = (name) =>
         String(name || 'Pengguna')

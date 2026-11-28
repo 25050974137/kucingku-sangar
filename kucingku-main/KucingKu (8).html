@@ -503,7 +503,14 @@ window.removeAdoptionPhoto=function(){
 adopt=function(){
   const f=S.ad.map((a,i)=>[a,i]).filter(x=>S.afa=='Semua'||x[0][2]==S.afa);
   return `<button class="btn w" style="margin-bottom:12px" onclick="addAd()">${I('plus',16)} Pasang kucing untuk diadopsi</button>`+chips('afa',['Semua','Anak','Dewasa'])+
-  (f.length?`<div class="cf" id="cf" onscroll="cfu()"><div class="cfr">${f.map(([a,i])=>{const photo=typeof a[6]=='string'&&a[6].startsWith('data:image/jpeg;base64,')?a[6]:null;return `<div class="cfc">${a[5]?rm('ad',i,'Iklan adopsi'):''}<div class="cfa">${photo?`<img src="${photo}" alt="Foto ${a[0]}" style="width:84px;height:84px;border-radius:50%;object-fit:cover">`:av({n:a[0]},i,84)}</div><h2>${a[0]}</h2><div class="m">${a[1]} · ${a[2]}</div><div class="m" style="margin:2px 0 8px">${a[3]}</div><div style="font-size:13px;margin-bottom:14px">${a[4]}</div>${a[5]?'<span class="tag">Iklan milikmu</span>':S.ap.includes(a[0])?`<button class="btn s d" onclick="S.ap=S.ap.filter(x=>x!='${a[0]}');R();toast('Pengajuan dibatalkan')">Batalkan pengajuan</button>`:`<button class="btn s w" onclick="apply('${a[0]}')">Ajukan adopsi</button>`}</div>`}).join('')}</div></div><div class="m" style="text-align:center">Geser untuk melihat kucing lain</div>`:empty('Tidak ada kucing dengan filter ini'));
+  (f.length?`<div class="cf" id="cf" onscroll="cfu()"><div class="cfr">${f.map(([a,i])=>{
+    const photo=typeof a[6]=='string'&&a[6].startsWith('data:image/jpeg;base64,')?a[6]:null;
+    const name=clinicEscape(a[0]),location=clinicEscape(a[3]),ownerId=clinicEscape(a.ownerId||'');
+    const vaccineStatus=/vaksin/i.test(String(a[4]||''))?clinicEscape(a[4]):'Belum dicantumkan';
+    const application=S.ap.includes(a[0])?`<button type="button" class="btn s d" data-pet-name="${name}" onclick="S.ap=S.ap.filter(x=>x!==this.dataset.petName);R();toast('Pengajuan dibatalkan')">Batalkan pengajuan</button>`:`<button type="button" class="btn s w" data-pet-name="${name}" onclick="apply(this.dataset.petName)">Ajukan adopsi</button>`;
+    const contact=ownerId&&!a[5]?`<button type="button" class="btn s o" data-owner-id="${ownerId}" onclick="openConversation(this.dataset.ownerId)">Chat Pemilik</button>`:'';
+    return `<article class="cfc community-adoption-card">${a[5]?rm('ad',i,'Iklan adopsi'):''}<div class="cfa">${photo?`<img src="${photo}" alt="Foto ${name}" style="width:84px;height:84px;border-radius:50%;object-fit:cover">`:av({n:a[0]},i,84)}</div><h2>${name}</h2><div class="m">${clinicEscape(a[1])} · ${clinicEscape(a[2])}</div><div class="community-adoption-location">${location || 'Lokasi belum dicantumkan'}</div><div class="community-adoption-health">Kesehatan: ${clinicEscape(a[4]||'Belum dicantumkan')}<br>Status vaksin: ${vaccineStatus}</div><div class="community-adoption-actions">${location?`<button type="button" class="btn s o" data-location="${location}" onclick="openCommunityMapQuery(this.dataset.location)">Lihat di Peta</button>`:''}${contact}${a[5]?'<span class="tag">Iklan milikmu</span>':application}</div></article>`;
+  }).join('')}</div></div><div class="m" style="text-align:center">Geser untuk melihat kucing lain</div>`:empty('Tidak ada kucing dengan filter ini'));
 };
 
 /* ---- grafik batang 3D ---- */
@@ -1100,7 +1107,7 @@ feed=function(){
         ${p.me?rm('fp',i,'Postingan'):`<span style="color:var(--m);cursor:pointer;font-size:18px">${I('more',18)}</span>`}
       </div>
 
-      ${p.location?`<div class="m" style="font-size:12px;margin:8px 0 10px;display:flex;align-items:center;gap:4px">${I('loc',13)} Lokasi: ${esc(p.location)}</div>`:''}
+      ${p.location?`<button type="button" class="community-post-location" data-location="${esc(p.location)}" onclick="openCommunityMapQuery(this.dataset.location)" aria-label="Lihat lokasi ${esc(p.location)} di peta">${I('loc',13)} Lokasi: ${esc(p.location)}</button>`:''}
       ${galleryHtml}
 
       <div class="r post-action-bar">
@@ -1113,6 +1120,7 @@ feed=function(){
         <div class="post-action-btn" onclick="fShare(${i})">
           ${I('send',20)}
         </div>
+        ${!p.me&&p.authorId?`<button type="button" class="post-action-btn community-dm-action" data-author-id="${esc(p.authorId)}" onclick="event.stopPropagation();openConversation(this.dataset.authorId)" aria-label="Tanya via pesan">${I('msg',20)} <span>DM</span></button>`:''}
         <div class="post-action-btn bookmark-btn ${p.saved?'saved':''}" style="margin-left:auto" onclick="fSavePost(${i})">
           ${I('bookmark',20,p.saved)}
         </div>
