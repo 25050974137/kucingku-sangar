@@ -3153,10 +3153,6 @@ function App() {
         ].map(([label, selected]) =>
           `<button type="button" class="chip clinic-filter-chip ${selected ? 'on' : ''}" aria-pressed="${selected}" onclick="clinicToggleCategory('${label}')">${label}</button>`,
         ).join('')
-        const radiusChips = [1, 3, 5, 10].map((radius) =>
-          `<button type="button" class="chip clinic-filter-chip ${Number(state.clinicRadiusKm) === radius ? 'on' : ''}" aria-pressed="${Number(state.clinicRadiusKm) === radius}" onclick="clinicSetRadius(${radius})">${radius} km</button>`,
-        ).join('')
-        const searchContext = `<div class="clinic-search-context"><span>Tempat sekitar titik pencarian dalam radius ${radiusKm} km.</span><details class="clinic-radius-settings"><summary>Atur jarak</summary><div class="clinic-filters clinic-radius-filters" aria-label="Jarak pencarian">${radiusChips}<button type="button" class="chip clinic-filter-chip ${state.clinicOpenNowOnly ? 'on' : ''}" aria-pressed="${Boolean(state.clinicOpenNowOnly)}" onclick="clinicToggleOpenNow()">Buka sekarang</button></div></details></div>`
         const suggestions = (state.clinicSuggestions ?? []).map((suggestion, index) =>
           `<button type="button" class="clinic-suggestion" role="option" onclick="clinicChooseSuggestion(${index})"><span>${clinicEscape(suggestion.label)}</span>${suggestion.detail ? `<small>${clinicEscape(suggestion.detail)}</small>` : '<small>Riwayat pencarian</small>'}</button>`,
         ).join('')
@@ -3204,9 +3200,7 @@ function App() {
         return `<div class="clinic-screen">
           <div class="clinic-search" role="search">
           <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota, jalan, tempat, atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, tempat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
-          ${searchContext}
           <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div></div>
-          <p class="clinic-osm-note">Data dari OpenStreetMap, bisa belum lengkap.</p>
           ${offlineStatus}${errorStatus}${loadingStatus}
           <div class="clinic-map-wrap">${markerMap}</div>
           ${resultsHeader}

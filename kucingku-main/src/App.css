@@ -2434,62 +2434,8 @@ body.native-app #ph {
   }
 }
 
-#prototype-root .clinic-search-context {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 10px;
-  min-width: 0;
-  color: var(--m, #64748b);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-#prototype-root .clinic-search-context > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-#prototype-root .clinic-radius-settings {
-  min-width: 0;
-}
-
-#prototype-root .clinic-radius-settings > summary {
-  min-height: 36px;
-  border: 1px solid var(--ln, #dbe3ee);
-  border-radius: 12px;
-  background: #fff;
-  padding: 8px 10px;
-  color: var(--a, #2563eb);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-  white-space: nowrap;
-}
-
-#prototype-root .clinic-radius-settings > summary::-webkit-details-marker {
-  display: none;
-}
-
-#prototype-root .clinic-radius-settings[open] {
-  grid-column: 1 / -1;
-}
-
-#prototype-root .clinic-radius-settings[open] .clinic-radius-filters {
-  margin-top: 6px;
-}
-
 #prototype-root .clinic-results-count:empty {
   display: none;
-}
-
-@media (max-width: 430px) {
-  #prototype-root .clinic-map-wrap {
-    height: 230px;
-    min-height: 220px;
-    max-height: 240px;
-  }
 }
 
 #prototype-root .community-header {
@@ -2590,21 +2536,55 @@ body.native-app #ph {
   display: none;
 }
 
+#prototype-root .clinic-control-row {
+  margin-bottom: 4px;
+}
+
 #prototype-root .clinic-control-row .clinic-filter-chip {
   flex: 0 0 auto;
   min-height: 36px;
+  border: 0;
   border-radius: 999px;
-  padding: 7px 8px;
+  background: #eef3fb;
+  padding: 7px 14px;
+  color: #2563eb;
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
+#prototype-root .clinic-control-row .clinic-filter-chip.on {
+  background: #2563eb;
+  color: #fff;
+  box-shadow: none;
+}
+
 #prototype-root .clinic-map-wrap {
+  height: 230px;
+  min-height: 220px;
+  max-height: 240px;
+  overflow: hidden;
   border-radius: 16px;
 }
 
 #prototype-root .clinic-map,
 #prototype-root .clinic-map.leaflet-container {
   border-radius: 16px;
+}
+
+#prototype-root .clinic-map .map-center-button {
+  right: 10px;
+  bottom: 10px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+#prototype-root .clinic-map .map-center-button svg {
+  width: 18px;
+  height: 18px;
 }
 
