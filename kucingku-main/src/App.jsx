@@ -2910,65 +2910,153 @@ function App() {
         state.trackerRole = 'transmitter'
         startTrackerTransmitter(cat)
       }
-      window.toggleTrackerCollarMode = () => {
-        if (state.trackerRole === 'transmitter') {
-          stopTrackerTransmitter()
+      window.setTrackerTransmitterMode = (enabled) => {
+        const shouldTransmit = Boolean(enabled)
+        if (shouldTransmit === (state.trackerRole === 'transmitter')) return
+        if (shouldTransmit) {
+          if (!getSelectedTrackerCat()) {
+            window.toast('Tambahkan profil kucing sebelum mengaktifkan mode pemancar.')
+            window.R()
+            return
+          }
+          stopTrackerNavigation(false)
+          state.trackerRole = 'transmitter'
+        } else {
+          if (state.trackerTransmitting) stopTrackerTransmitter()
           state.trackerRole = 'monitor'
+        }
+        window.R()
+      }
+      window.toggleTrackerTransmitter = () => {
+        if (state.trackerTransmitting) {
+          stopTrackerTransmitter()
           state.trackerStatus = 'Pemancar GPS dihentikan.'
           window.R()
           return
         }
         const cat = getSelectedTrackerCat()
         if (!cat) {
-          window.toast('Tambahkan profil kucing sebelum mengaktifkan Mode Kalung HP.')
+          window.toast('Tambahkan profil kucing sebelum memancarkan GPS.')
           return
         }
-        stopTrackerNavigation(false)
         state.trackerRole = 'transmitter'
         startTrackerTransmitter(cat)
       }
       window.stopTrackerTransmitter = () => {
         stopTrackerTransmitter()
-        state.trackerRole = 'monitor'
         state.trackerStatus = 'Pemancar GPS dihentikan.'
         window.R()
       }
-      window.toggleTrackerSimulation = () => toggleTrackerSimulation()
+      window.toggleTrackerSimulation = () => {
+        if (!state.trackerSimulation) state.trackerRole = 'transmitter'
+        toggleTrackerSimulation()
+      }
       window.gps = () => {
         const cat = getSelectedTrackerCat()
-        const cats = state.cats ?? []
         const point = state.trackedPosition
+        const zoneCenter = state.zone?.center
+        const distance =
+          validNavigationPoint(point) && validNavigationPoint(zoneCenter)
+            ? Math.round(distanceMeters(point, zoneCenter))
+            : null
+        const distanceLabel =
+          distance === null
+            ? '—'
+            : distance >= 1000
+              ? `${(distance / 1000).toFixed(1)} km`
+              : `${distance} m`
+        const battery =
+          point?.battery_percent == null || !Number.isFinite(Number(point.battery_percent))
+            ? '—'
+            : `${Math.round(Number(point.battery_percent))}%`
+        const speedKmh = point?.speed == null ? null : Number(point.speed) * 3.6
+        const activity =
+          speedKmh === null || !Number.isFinite(speedKmh)
+            ? '—'
+            : speedKmh < 1.8
+              ? 'Diam'
+              : 'Bergerak'
         const lastUpdate = Number(state.lastLocationTimestamp ?? (point ? Date.parse(point.created_at) : NaN))
         const age = Number.isFinite(lastUpdate) ? Number(state.now ?? Date.now()) - lastUpdate : Infinity
         const isOnline = age >= 0 && age < 30000
-        const role = state.trackerRole === 'transmitter' ? 'transmitter' : 'monitor'
-        const options = cats
-          .map((item) =>
-            `<option value="${clinicEscape(item.trackingId)}" ${item.trackingId === cat?.trackingId ? 'selected' : ''}>${clinicEscape(item.n || 'Kucing')}</option>`,
-          )
-          .join('')
-        const avatar = cat?.photo
-          ? `<img src="${clinicEscape(cat.photo)}" alt="" class="tracker-profile-photo">`
-          : `<span class="tracker-profile-avatar-fallback" aria-hidden="true">${clinicEscape(String(cat?.n || 'K').slice(0, 1).toUpperCase())}</span>`
-        const profilePicker = cats.length
-          ? `<label class="tracker-profile-picker"><span class="tracker-profile-avatar">${avatar}</span><select id="tracker-cat-select" aria-label="Pilih profil kucing${isOnline ? ', Online · Live GPS' : ', Menunggu Sinyal'}" onchange="selectTrackerCat(this.value)">${options}</select></label>`
-          : '<button type="button" class="tracker-profile-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
-        const signalBar = state.trackerTransmitting
-          ? `<div class="tracker-signal-bar" role="status" title="${clinicEscape(state.trackerTransmitError || state.trackerStatus || '')}"><span class="tracker-transmitter-dot"></span><span>Memancarkan GPS Kalung${state.trackerSimulation ? ' · Simulasi' : ''}</span><button type="button" onclick="stopTrackerTransmitter()">Hentikan</button></div>`
+        const updatedText = Number.isFinite(lastUpdate)
+          ? new Date(lastUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
           : ''
+        const statusText = isOnline
+          ? 'Online · GPS Live'
+          : updatedText
+            ? `Terakhir aktif ${updatedText} · Sinyal terhenti`
+            : 'Menunggu sinyal GPS'
+        const statusClass = isOnline ? 'is-online' : 'is-offline'
+        const accuracy =
+          point?.accuracy == null || !Number.isFinite(Number(point.accuracy))
+            ? '—'
+            : `${Math.round(Number(point.accuracy))} m`
+        const coordinates = validNavigationPoint(point)
+          ? `${Number(point.latitude).toFixed(6)}, ${Number(point.longitude).toFixed(6)}`
+          : 'Belum tersedia'
         const navigationActive = Boolean(state.trackerNavigationActive)
-        return `<main class="tracker-screen">
-          <header class="tracker-header">
-            ${profilePicker}
-            <button type="button" class="tracker-collar-toggle ${role === 'transmitter' ? 'is-active' : ''}" aria-pressed="${role === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="toggleTrackerCollarMode()">Mode Kalung HP</button>
-          </header>
-          ${signalBar}
+        return `<section class="card tracker-map-card" aria-label="Peta pelacakan kucing">
+          <div class="tracker-status-line ${statusClass}" role="status"><span class="tracker-status-dot"></span><span>${clinicEscape(statusText)}</span></div>
           ${window.mapv()}
           <div class="tracker-map-actions">
-            <button class="btn tracker-primary-action" ${(point && role === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Navigasi' : 'Navigasi ke Kucing'}</button>
+            <button class="btn tracker-primary-action" ${(point && state.trackerRole === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Navigasi' : 'Navigasi ke Kucing'}</button>
             <button class="btn o tracker-primary-action" onclick="centerTrackerMyLocation()">Lokasi Saya</button>
           </div>
-          <button type="button" class="tracker-simulation-toggle ${state.trackerSimulation ? 'is-active' : ''}" aria-pressed="${Boolean(state.trackerSimulation)}" ${cats.length ? '' : 'disabled'} onclick="toggleTrackerSimulation()">${state.trackerSimulation ? 'Hentikan Simulasi Gerak' : 'Simulasi Gerak'}</button>
+          <div class="tracker-stats" aria-label="Statistik lokasi kucing">
+            <div class="tracker-stat"><b>${clinicEscape(distanceLabel)}</b><span>Jarak dari zona</span></div>
+            <div class="tracker-stat"><b>${clinicEscape(battery)}</b><span>Baterai</span></div>
+            <div class="tracker-stat"><b>${clinicEscape(activity)}</b><span>Aktivitas</span></div>
+          </div>
+          <details class="tracker-details">
+            <summary>Pengaturan Kalung &amp; Detail Teknis</summary>
+            <div class="tracker-details-content">
+              <label class="tracker-setting-row">
+                <span><b>Mode Pemancar HP GPS</b><small>Simulasi 2 HP dengan akun yang sama</small></span>
+                <input type="checkbox" role="switch" aria-label="Mode Pemancar HP GPS (Simulasi 2 HP)" ${state.trackerRole === 'transmitter' ? 'checked' : ''} onchange="setTrackerTransmitterMode(this.checked)">
+              </label>
+              <div class="tracker-transmitter-actions">
+                <button type="button" class="btn s" onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pancarkan GPS' : 'Mulai Pancarkan GPS'}</button>
+                <button type="button" class="btn s o" aria-pressed="${Boolean(state.trackerSimulation)}" ${cat ? '' : 'disabled'} onclick="toggleTrackerSimulation()">${state.trackerSimulation ? 'Hentikan Simulasi Jalan' : 'Simulasi Jalan Otomatis'}</button>
+              </div>
+              ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
+              <div class="tracker-technical-grid">
+                <div><span>Koordinat terakhir</span><b>${clinicEscape(coordinates)}</b></div>
+                <div><span>Akurasi GPS</span><b>${clinicEscape(accuracy)}</b></div>
+                <div><span>Pembaruan terakhir</span><b>${clinicEscape(updatedText || 'Belum tersedia')}</b></div>
+                <div><span>Paket terkirim dari HP ini</span><b>${Number(state.trackerPackageCount || 0)}</b></div>
+              </div>
+            </div>
+          </details>
+        </section>`
+      }
+      window.track = () => {
+        const cats = state.cats ?? []
+        const selectedCatId = getSelectedTrackerCat()?.trackingId
+        const profilePills = cats.length
+          ? cats
+              .map((cat) => {
+                const avatar = cat.photo
+                  ? `<img src="${clinicEscape(cat.photo)}" alt="" class="tracker-cat-photo">`
+                  : `<span class="tracker-cat-initial" aria-hidden="true">${clinicEscape(String(cat.n || 'K').slice(0, 1).toUpperCase())}</span>`
+                return `<button type="button" class="tracker-cat-pill ${cat.trackingId === selectedCatId ? 'is-active' : ''}" aria-pressed="${cat.trackingId === selectedCatId}" onclick="selectTrackerCat('${clinicEscape(cat.trackingId)}')"><span class="tracker-cat-avatar">${avatar}</span><span>${clinicEscape(cat.n || 'Kucing')}</span></button>`
+              })
+              .join('')
+          : '<button type="button" class="tracker-cat-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
+        const labels = ['Peta', 'Riwayat', 'Zona', 'Laporan']
+        const selected = Math.min(3, Math.max(0, Number(state.sub[2]) || 0))
+        const tabs = labels
+          .map(
+            (label, index) =>
+              `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="S.sub[2]=${index};R()">${label}</button>`,
+          )
+          .join('')
+        const panels = [window.gps, window.riwayat, window.zona, window.lost]
+        return `<main class="tracker-page">
+          <h1 class="tracker-page-title">Lacak</h1>
+          <div class="card tracker-cat-card" role="group" aria-label="Pilih profil kucing">${profilePills}</div>
+          <div class="seg tracker-tabs" role="tablist" aria-label="Menu pelacakan">${tabs}</div>
+          <div role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten pelacakan belum tersedia.</div>'}</div>
         </main>`
       }
       window.setSafeZoneCenterFromMap = (latitude, longitude) => {
