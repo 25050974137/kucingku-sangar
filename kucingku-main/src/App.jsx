@@ -2957,11 +2957,11 @@ function App() {
           .filter((story) => story.__rowId !== ownStory?.__rowId)
           .map((story) => `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(story.__rowId)}')" aria-label="Lihat story ${socialEscape(story.authorName || 'Pengguna')}"><span class="story-ring"><span class="story-avatar">${story.photo ? `<img src="${socialEscape(story.photo)}" alt="">` : socialEscape(initials(story.authorName))}</span></span><span class="story-label">${socialEscape(story.authorName || 'Pengguna')}</span></button>`)
           .join('')
-        const addStoryEntry = `<button type="button" class="story-entry story-entry-add" onclick="newStory()" aria-label="Buat story"><span class="story-ring add"><span aria-hidden="true">+</span></span><span class="story-label">Story Anda</span></button>`
-        const ownStoryEntry = ownStory
-          ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Cerita Anda</span></button>`
-          : ''
-        const storyEmptyState = storyEntries || ownStory ? '' : '<span class="community-stories-empty">Belum ada story baru.</span>'
+        const ownStoryPhoto = state.pph || ownStory?.photo
+        const ownStoryAvatar = ownStoryPhoto
+          ? `<img src="${socialEscape(ownStoryPhoto)}" alt="">`
+          : socialEscape(initials(state.name))
+        const ownStoryEntry = `<div class="story-entry story-entry-own"><button type="button" class="story-entry-avatar-button" onclick="${ownStory ? `storyOpen('${socialEscape(ownStory.__rowId)}')` : 'newStory()'}" aria-label="${ownStory ? 'Lihat story Anda' : 'Buat story'}"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button><span class="story-label">Cerita Anda</span></div>`
         const activeCategory = state.ffc || 'Semua'
         const posts = (Array.isArray(state.fp) ? state.fp : [])
           .map((value, index) => ({ value, index }))
@@ -3016,7 +3016,7 @@ function App() {
         }).join('')
         const composer = `<button type="button" class="card feed-composer" onclick="newPost()"><span class="feed-composer-avatar">${socialEscape(initials(state.name))}</span><span class="feed-composer-prompt">Tulis postingan baru...</span><span class="feed-composer-camera" aria-hidden="true">${I('cam',20)}</span></button>`
         const filters = `<div class="feed-category-filters">${chips('ffc', ['Semua', 'Diskusi', 'Tips', 'Tanya'])}</div>`
-        return `<section class="card community-stories" aria-label="Sorotan kucing"><div class="community-stories-heading">Sorotan Kucing</div><div class="story-rail">${addStoryEntry}${ownStoryEntry}${storyEntries}${storyEmptyState}</div></section>${composer}${filters}${postMarkup || '<div class="empty">Belum ada postingan di kategori ini.</div>'}`
+        return `<section class="community-stories" aria-label="Story"><div class="story-rail">${ownStoryEntry}${storyEntries}</div></section>${composer}${filters}${postMarkup || '<div class="empty">Belum ada postingan di kategori ini.</div>'}`
       }
       window.toggleFeedCaption = (index) => {
         if (expandedFeedCaptions.has(index)) expandedFeedCaptions.delete(index)
