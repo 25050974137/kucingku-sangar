@@ -1508,11 +1508,10 @@ body.native-app #ph {
   gap: 7px;
 }
 
-#prototype-root .clinic-location-button,
 #prototype-root .clinic-clear-button {
   display: grid;
-  width: 46px;
-  min-width: 46px;
+  width: 42px;
+  min-width: 42px;
   height: 46px;
   place-items: center;
   border: 1px solid var(--ln, #dbe3ee);
@@ -1520,11 +1519,6 @@ body.native-app #ph {
   background: var(--c, #fff);
   color: var(--a, #2563eb);
   cursor: pointer;
-}
-
-#prototype-root .clinic-location-button svg {
-  width: 21px;
-  height: 21px;
 }
 
 #prototype-root .clinic-search-field {
@@ -1665,103 +1659,7 @@ body.native-app #ph {
 }
 
 #prototype-root .clinic-map .leaflet-bottom {
-  bottom: 158px;
-}
-
-#prototype-root .clinic-bottom-sheet {
-  position: absolute;
-  z-index: 500;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  max-height: 86%;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--ln, #dbe3ee);
-  border-bottom: 0;
-  border-radius: 20px 20px 0 0;
-  background: var(--bg, #fff);
-  box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.2);
-  transition: height 220ms ease, max-height 220ms ease;
-}
-
-#prototype-root .clinic-bottom-sheet[data-sheet-position="collapsed"] {
-  height: 148px;
-}
-
-#prototype-root .clinic-bottom-sheet[data-sheet-position="half"] {
-  height: 52%;
-}
-
-#prototype-root .clinic-bottom-sheet[data-sheet-position="full"] {
-  height: 86%;
-}
-
-#prototype-root .clinic-sheet-handle {
-  display: grid;
-  min-height: 30px;
-  flex: none;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-#prototype-root .clinic-sheet-handle span {
-  width: 38px;
-  height: 4px;
-  border-radius: 4px;
-  background: #94a3b8;
-}
-
-#prototype-root .clinic-sheet-heading {
-  display: flex;
-  min-height: 38px;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 14px;
-  color: var(--t, #14213d);
-  font-size: 14px;
-}
-
-#prototype-root .clinic-sheet-positions {
-  display: flex;
-  gap: 3px;
-}
-
-#prototype-root .clinic-sheet-positions button {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--a, #2563eb);
-  font-size: 25px;
-  cursor: pointer;
-}
-
-#prototype-root .clinic-sheet-list {
-  min-height: 0;
-  overflow: auto;
-  padding: 0 12px 16px;
-  overscroll-behavior: contain;
-}
-
-#prototype-root .clinic-result-card {
-  display: flex;
-  width: 100%;
-  min-height: 74px;
-  align-items: center;
-  gap: 12px;
-  border: 0;
-  border-bottom: 1px solid var(--ln, #e2e8f0);
-  background: transparent;
-  padding: 10px 4px;
-  color: var(--t, #14213d);
-  text-align: left;
-  cursor: pointer;
+  bottom: 12px;
 }
 
 #prototype-root .clinic-result-card.is-selected {
@@ -2268,10 +2166,9 @@ body.native-app #ph {
 
 #prototype-root .clinic-result-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 70px;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
   margin: 0 0 8px;
   border: 1px solid var(--ln);
   border-radius: 16px;
@@ -2286,23 +2183,11 @@ body.native-app #ph {
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12), var(--sh);
 }
 
-#prototype-root .clinic-result-select {
+#prototype-root .clinic-results-header {
   display: flex;
-  min-width: 0;
   align-items: center;
-  gap: 10px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--t);
-  text-align: left;
-}
-
-#prototype-root .clinic-result-route {
-  min-height: 44px;
-  margin: 0;
-  padding: 8px 10px;
-  white-space: nowrap;
+  gap: 8px;
+  min-width: 0;
 }
 
 #prototype-root .clinic-results-count {
@@ -2313,6 +2198,64 @@ body.native-app #ph {
   font-size: 13px;
   line-height: 1.4;
   box-shadow: var(--sh);
+  min-width: 0;
+  flex: 1;
+}
+
+#prototype-root .clinic-results-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 12px;
+}
+
+#prototype-root .clinic-result-main {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#prototype-root .clinic-result-copy {
+  align-items: flex-start;
+}
+
+#prototype-root .clinic-result-copy b {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#prototype-root .clinic-result-copy .clinic-result-address {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#prototype-root .clinic-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#prototype-root .clinic-result-actions .btn,
+#prototype-root .clinic-result-route {
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+  white-space: normal;
+}
+
+#prototype-root .clinic-popup-route {
+  min-height: 44px;
+  margin-top: 8px;
+  border: 1px solid var(--a);
+  border-radius: 10px;
+  background: var(--a);
+  padding: 8px 12px;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
 }
 
 #prototype-root .community-stories.card {

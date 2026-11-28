@@ -28,6 +28,32 @@ export async function requestPlacesProxy(payload, signal) {
   return data
 }
 
+export async function searchPlaceSuggestions(query, signal) {
+  const normalizedQuery = String(query ?? '').trim()
+  if (normalizedQuery.length < 3) return []
+  const data = await requestPlacesProxy(
+    { action: 'autocomplete', query: normalizedQuery },
+    signal,
+  )
+  if (!Array.isArray(data.suggestions)) {
+    throw new Error('Layanan saran lokasi tidak mengembalikan daftar yang valid.')
+  }
+  return data.suggestions
+}
+
+export async function geocodePlace(query, signal) {
+  const normalizedQuery = String(query ?? '').trim()
+  if (normalizedQuery.length < 2) {
+    throw new Error('Masukkan setidaknya 2 karakter untuk mencari lokasi.')
+  }
+  const data = await requestPlacesProxy(
+    { action: 'geocode', query: normalizedQuery },
+    signal,
+  )
+  if (!data.location) throw new Error('Lokasi tidak ditemukan di Indonesia.')
+  return data.location
+}
+
 export async function loadFavoritePlaces() {
   const { data, error } = await database()
     .from('favorite_places')

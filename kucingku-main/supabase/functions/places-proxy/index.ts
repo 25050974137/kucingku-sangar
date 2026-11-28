@@ -185,6 +185,8 @@ function mapPhotonPlace(
     housenumber: 'addr:housenumber',
     street: 'addr:street',
     district: 'addr:suburb',
+    suburb: 'addr:suburb',
+    locality: 'addr:place',
     city: 'addr:city',
     state: 'addr:state',
     postcode: 'addr:postcode',
@@ -297,7 +299,7 @@ async function enforceUserLimit(
 }
 
 function makeOverpassQuery(latitude: number, longitude: number, radius: number) {
-  return `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare"~"^(vet|veterinary|veterinarian)$"](around:${radius},${latitude},${longitude});nwr["healthcare:speciality"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare:specialty"="veterinary"](around:${radius},${latitude},${longitude});nwr["shop"="pet"](around:${radius},${latitude},${longitude});nwr["shop"="pet_food"](around:${radius},${latitude},${longitude});nwr["shop"="pet_grooming"](around:${radius},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radius},${latitude},${longitude}););out center tags;`
+  return `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare"~"^(vet|veterinary|veterinarian)$"](around:${radius},${latitude},${longitude});nwr["healthcare:speciality"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare:specialty"="veterinary"](around:${radius},${latitude},${longitude});nwr["shop"="pet"](around:${radius},${latitude},${longitude});nwr["shop"="pet_food"](around:${radius},${latitude},${longitude});nwr["shop"="pet_grooming"](around:${radius},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radius},${latitude},${longitude});nwr["name"~"klinik hewan|dokter hewan|petshop|pet shop|grooming",i](around:${radius},${latitude},${longitude}););out center tags;`
 }
 
 async function fetchOverpass(query: string) {
@@ -344,11 +346,24 @@ async function handleRequest(
     if (query.length < 3 || query.length > 180) {
       return jsonResponse({ error: 'Masukkan setidaknya 3 karakter untuk mencari lokasi.' }, 400)
     }
-    const features = await searchPhoton(query)
-    const suggestions = features
-      .map((feature: JsonRecord) => normalizedLocation(feature, query))
-      .filter((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
-    return jsonResponse({ suggestions })
+    let photonError: Error | undefined
+    try {
+      const features = await searchPhoton(query, 6, { latitude: -7.2575, longitude: 112.7521 })
+      const suggestions = features
+        .map((feature: JsonRecord) => normalizedLocation(feature, query))
+        .filter((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
+      if (suggestions.length) return jsonResponse({ suggestions, provider: 'photon' })
+    } catch (error) {
+      photonError = error instanceof Error ? error : new Error('Photon tidak tersedia.')
+    }
+
+    const results = await searchNominatim(admin, query, 6)
+    const suggestions = results
+      .map((result: JsonRecord) => mapNominatimResult(result, query))
+      .filter((result: ReturnType<typeof mapNominatimResult>) => result !== null)
+    if (suggestions.length) return jsonResponse({ suggestions, provider: 'nominatim' })
+    if (photonError) throw photonError
+    return jsonResponse({ suggestions: [], provider: 'nominatim' })
   }
 
   if (action === 'geocode') {
@@ -356,22 +371,40 @@ async function handleRequest(
     if (query.length < 2 || query.length > 180) {
       return jsonResponse({ error: 'Nama lokasi yang dicari tidak valid.' }, 400)
     }
-    try {
-      const features = await searchPhoton(query, 10)
-      const result = features
-        .map((feature: JsonRecord) => normalizedLocation(feature, query))
-        .find((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
-      if (result) return jsonResponse({ location: result, provider: 'photon' })
-    } catch {
-      // Nominatim is the required fallback when Photon is unavailable.
+    const [photonResult, nominatimResult] = await Promise.allSettled([
+      searchPhoton(query, 10, { latitude: -7.2575, longitude: 112.7521 }),
+      searchNominatim(admin, query, 5),
+    ])
+    const photonLocation =
+      photonResult.status === 'fulfilled'
+        ? photonResult.value
+            .map((feature: JsonRecord) => normalizedLocation(feature, query))
+            .find((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
+        : null
+    const nominatimLocation =
+      nominatimResult.status === 'fulfilled'
+        ? nominatimResult.value
+            .map((result: JsonRecord) => mapNominatimResult(result, query))
+            .find((result: ReturnType<typeof mapNominatimResult>) => result !== null)
+        : null
+    const location = nominatimLocation ?? photonLocation
+    if (!location) {
+      const errors = [photonResult, nominatimResult]
+        .filter((result) => result.status === 'rejected')
+        .map((result) =>
+          result.status === 'rejected' && result.reason instanceof Error
+            ? result.reason.message
+            : '',
+        )
+        .filter(Boolean)
+      if (errors.length) throw new Error(errors.join(' '))
+      return jsonResponse({ error: 'Lokasi tidak ditemukan di Indonesia.' }, 404)
     }
-
-    const results = await searchNominatim(admin, query)
-    const location = results
-      .map((result: JsonRecord) => mapNominatimResult(result, query))
-      .find((result: ReturnType<typeof mapNominatimResult>) => result !== null)
-    if (!location) return jsonResponse({ error: 'Lokasi tidak ditemukan di Indonesia.' }, 404)
-    return jsonResponse({ location, provider: 'nominatim' })
+    return jsonResponse({
+      location,
+      provider: nominatimLocation ? 'nominatim' : 'photon',
+      fallbackProvider: photonLocation && nominatimLocation ? 'photon' : null,
+    })
   }
 
   if (action === 'reverse') {
@@ -410,7 +443,7 @@ async function handleRequest(
     }
     const roundedLatitude = Number(latitude.toFixed(3))
     const roundedLongitude = Number(longitude.toFixed(3))
-    const category = 'veterinary,pet,grooming:v2'
+    const category = 'veterinary,pet,grooming:v3'
     const bounds = `${(roundedLatitude - radiusKm / 111).toFixed(3)},${(roundedLongitude - radiusKm / 100).toFixed(3)},${(roundedLatitude + radiusKm / 111).toFixed(3)},${(roundedLongitude + radiusKm / 100).toFixed(3)}`
     const cacheKey = `${category}:${bounds}:${radiusKm}`
     const { data: cached, error: cacheError } = await admin
@@ -428,7 +461,7 @@ async function handleRequest(
 
     const query = makeOverpassQuery(latitude, longitude, Math.round(radiusKm * 1000))
     const cityName = String(body.cityName ?? '').trim()
-    const photonQueries = ['klinik hewan', 'pet shop', 'pet grooming'].map((term) =>
+    const photonQueries = ['klinik hewan', 'petshop', 'grooming'].map((term) =>
       cityName ? `${term} ${cityName}` : term,
     )
     const outcomes = await Promise.allSettled([
