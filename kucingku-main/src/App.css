@@ -2550,6 +2550,46 @@ body.native-app #ph {
   height: 18px;
 }
 
+#prototype-root .clinic-user-location-icon {
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+}
+
+#prototype-root .clinic-user-location-dot {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.45);
+}
+
+#prototype-root .clinic-user-location-dot::before {
+  position: absolute;
+  z-index: -1;
+  inset: -9px;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.24);
+  animation: clinic-location-pulse 1.8s ease-out infinite;
+  content: "";
+}
+
+@keyframes clinic-location-pulse {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
 #prototype-root .clinic-map-wrap {
   height: 260px;
   min-height: 260px;

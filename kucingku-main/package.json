@@ -13,6 +13,7 @@
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
     "@capacitor/core": "^8.6.2",
+    "@capacitor/geolocation": "^8.2.6",
     "@supabase/supabase-js": "^2.119.1",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^2.0.0",

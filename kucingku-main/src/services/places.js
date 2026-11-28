@@ -100,6 +100,33 @@ export async function geocodePlace(query, signal) {
   }
 }
 
+export async function reverseGeocodePlace(latitude, longitude, signal) {
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  if (!isIndonesiaCoordinate(lat, lon)) {
+    throw new Error('Titik lokasi harus berada di wilayah Indonesia.')
+  }
+  const data = await requestPlacesProxy(
+    { action: 'reverse', latitude: lat, longitude: lon, zoom: 14 },
+    signal,
+  )
+  const result = data.result
+  const address = result?.address ?? {}
+  const cityName =
+    address.city ||
+    address.town ||
+    address.municipality ||
+    address.village ||
+    address.county ||
+    address.suburb ||
+    address.state ||
+    ''
+  return {
+    label: String(result?.display_name ?? '').trim(),
+    cityName: String(cityName).trim(),
+  }
+}
+
 export async function fetchPetPlaces(
   { latitude, longitude, radiusKm = 10, cityName = '' },
   signal,
