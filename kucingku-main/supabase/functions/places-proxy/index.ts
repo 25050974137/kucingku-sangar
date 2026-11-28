@@ -113,16 +113,100 @@ async function reserveNominatimSlot(admin: ReturnType<typeof createClient>) {
   }
 }
 
-async function searchPhoton(query: string, limit = 8) {
+async function searchPhoton(
+  query: string,
+  limit = 8,
+  bias?: { latitude: number; longitude: number },
+) {
   const url = new URL('https://photon.komoot.io/api/')
   url.searchParams.set('q', query)
   url.searchParams.set('limit', String(limit))
   url.searchParams.set('lang', 'id')
   url.searchParams.set('bbox', indonesiaBounds)
+  if (bias && validCoordinate(bias.latitude, bias.longitude)) {
+    url.searchParams.set('lat', String(bias.latitude))
+    url.searchParams.set('lon', String(bias.longitude))
+    url.searchParams.set('location_bias_scale', '0.3')
+  }
   const response = await retryFetch(url.toString(), { headers: { Accept: 'application/json' } }, 'Photon')
   const payload = await response.json()
   if (!Array.isArray(payload.features)) throw new Error('Photon mengembalikan format data yang tidak valid.')
   return payload.features
+}
+
+function distanceMeters(
+  first: { latitude: number; longitude: number },
+  second: { latitude: number; longitude: number },
+) {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180
+  const latitudeDelta = radians(second.latitude - first.latitude)
+  const longitudeDelta = radians(second.longitude - first.longitude)
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(first.latitude)) *
+      Math.cos(radians(second.latitude)) *
+      Math.sin(longitudeDelta / 2) ** 2
+  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
+}
+
+function mapPhotonPlace(
+  feature: JsonRecord,
+  center: { latitude: number; longitude: number },
+  radiusMeters: number,
+): JsonRecord | null {
+  const properties = (feature.properties ?? {}) as JsonRecord
+  const geometry = (feature.geometry ?? {}) as JsonRecord
+  const coordinates = geometry.coordinates as number[] | undefined
+  const longitude = Number(coordinates?.[0])
+  const latitude = Number(coordinates?.[1])
+  if (
+    !validCoordinate(latitude, longitude) ||
+    distanceMeters(center, { latitude, longitude }) > radiusMeters
+  ) return null
+
+  const osmKey = String(properties.osm_key ?? '')
+  const osmValue = String(properties.osm_value ?? '')
+  const name = String(properties.name ?? '').trim()
+  const supportedTag =
+    (osmKey === 'amenity' && osmValue === 'veterinary') ||
+    (osmKey === 'healthcare' && /^(vet|veterinary|veterinarian)$/i.test(osmValue)) ||
+    (osmKey === 'shop' && /^(pet|pet_food|pet_grooming)$/i.test(osmValue)) ||
+    (osmKey === 'craft' && osmValue === 'pet_grooming')
+  const nameMatches =
+    /\b(klinik\s*hewan|dokter\s*hewan|veterinary|veteriner|pet\s*shop|petshop|pet\s*grooming|grooming)\b/i.test(name)
+  if (!supportedTag && !nameMatches) return null
+
+  const tags: JsonRecord = {}
+  if (name) tags.name = name
+  if (['amenity', 'healthcare', 'shop', 'craft'].includes(osmKey) && osmValue) {
+    tags[osmKey] = osmValue
+  }
+  const tagMappings: Record<string, string> = {
+    housenumber: 'addr:housenumber',
+    street: 'addr:street',
+    district: 'addr:suburb',
+    city: 'addr:city',
+    state: 'addr:state',
+    postcode: 'addr:postcode',
+    phone: 'phone',
+    website: 'website',
+    opening_hours: 'opening_hours',
+  }
+  for (const [source, target] of Object.entries(tagMappings)) {
+    const value = properties[source]
+    if (typeof value === 'string' && value.trim()) tags[target] = value.trim()
+  }
+  const osmType = String(properties.osm_type ?? '').toLowerCase()
+  const type = osmType === 'w' ? 'way' : osmType === 'r' ? 'relation' : 'node'
+  const id = properties.osm_id ?? `${latitude.toFixed(5)}/${longitude.toFixed(5)}`
+  return {
+    type,
+    id: String(id),
+    lat: latitude,
+    lon: longitude,
+    center: { lat: latitude, lon: longitude },
+    tags,
+  }
 }
 
 async function searchNominatim(
@@ -213,7 +297,7 @@ async function enforceUserLimit(
 }
 
 function makeOverpassQuery(latitude: number, longitude: number, radius: number) {
-  return `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radius},${latitude},${longitude});nwr["shop"="pet"](around:${radius},${latitude},${longitude});nwr["shop"="pet_grooming"](around:${radius},${latitude},${longitude}););out center tags;`
+  return `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare"~"^(vet|veterinary|veterinarian)$"](around:${radius},${latitude},${longitude});nwr["healthcare:speciality"="veterinary"](around:${radius},${latitude},${longitude});nwr["healthcare:specialty"="veterinary"](around:${radius},${latitude},${longitude});nwr["shop"="pet"](around:${radius},${latitude},${longitude});nwr["shop"="pet_food"](around:${radius},${latitude},${longitude});nwr["shop"="pet_grooming"](around:${radius},${latitude},${longitude});nwr["craft"="pet_grooming"](around:${radius},${latitude},${longitude}););out center tags;`
 }
 
 async function fetchOverpass(query: string) {
@@ -315,7 +399,7 @@ async function handleRequest(
   if (action === 'places') {
     const latitude = Number(body.latitude)
     const longitude = Number(body.longitude)
-    const radiusKm = Number(body.radiusKm ?? 3)
+    const radiusKm = Number(body.radiusKm ?? 10)
     if (
       !validCoordinate(latitude, longitude) ||
       !Number.isFinite(radiusKm) ||
@@ -326,7 +410,7 @@ async function handleRequest(
     }
     const roundedLatitude = Number(latitude.toFixed(3))
     const roundedLongitude = Number(longitude.toFixed(3))
-    const category = 'veterinary,pet,grooming'
+    const category = 'veterinary,pet,grooming:v2'
     const bounds = `${(roundedLatitude - radiusKm / 111).toFixed(3)},${(roundedLongitude - radiusKm / 100).toFixed(3)},${(roundedLatitude + radiusKm / 111).toFixed(3)},${(roundedLongitude + radiusKm / 100).toFixed(3)}`
     const cacheKey = `${category}:${bounds}:${radiusKm}`
     const { data: cached, error: cacheError } = await admin
@@ -343,17 +427,72 @@ async function handleRequest(
     }
 
     const query = makeOverpassQuery(latitude, longitude, Math.round(radiusKm * 1000))
-    const result = await fetchOverpass(query)
+    const cityName = String(body.cityName ?? '').trim()
+    const photonQueries = ['klinik hewan', 'pet shop', 'pet grooming'].map((term) =>
+      cityName ? `${term} ${cityName}` : term,
+    )
+    const outcomes = await Promise.allSettled([
+      fetchOverpass(query),
+      ...photonQueries.map((photonQuery) =>
+        searchPhoton(photonQuery, 10, { latitude, longitude }),
+      ),
+    ])
+    const elements: JsonRecord[] = []
+    const failures: string[] = []
+    const overpassOutcome = outcomes[0]
+    if (overpassOutcome.status === 'fulfilled') {
+      elements.push(...(overpassOutcome.value.elements as JsonRecord[]))
+    } else {
+      failures.push(overpassOutcome.reason instanceof Error
+        ? overpassOutcome.reason.message
+        : 'Overpass tidak tersedia.')
+    }
+    let photonFeatureCount = 0
+    for (const outcome of outcomes.slice(1)) {
+      if (outcome.status === 'fulfilled') {
+        photonFeatureCount += outcome.value.length
+        elements.push(
+          ...outcome.value
+            .map((feature: JsonRecord) =>
+              mapPhotonPlace(feature, { latitude, longitude }, radiusKm * 1000),
+            )
+            .filter((element: JsonRecord | null): element is JsonRecord => element !== null),
+        )
+      } else {
+        failures.push(outcome.reason instanceof Error
+          ? outcome.reason.message
+          : 'Photon tidak tersedia.')
+      }
+    }
+    if (failures.length === outcomes.length) {
+      throw new Error(failures.join(' '))
+    }
+    const uniqueElements = [
+      ...new Map(
+        elements.map((element) => [
+          `${String(element.type)}/${String(element.id)}`,
+          element,
+        ]),
+      ).values(),
+    ]
     const fetchedAt = new Date().toISOString()
     const { error: writeError } = await admin.from('places_cache').upsert({
       cache_key: cacheKey,
       category,
       bbox: bounds,
-      data: result.elements,
+      data: uniqueElements,
       fetched_at: fetchedAt,
     })
     if (writeError) throw new Error(`Cache lokasi gagal disimpan: ${writeError.message}`)
-    return jsonResponse({ elements: result.elements, cached: false, fetchedAt })
+    return jsonResponse({
+      elements: uniqueElements,
+      cached: false,
+      fetchedAt,
+      sources: {
+        overpass: overpassOutcome.status === 'fulfilled',
+        photonFeatures: photonFeatureCount,
+      },
+    })
   }
 
   return jsonResponse({ error: 'Operasi pencarian tidak dikenal.' }, 400)

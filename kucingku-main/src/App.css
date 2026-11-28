@@ -1582,6 +1582,7 @@ body.native-app #ph {
   margin: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  white-space: nowrap;
 }
 
 #prototype-root .clinic-filters::-webkit-scrollbar {
@@ -1603,7 +1604,9 @@ body.native-app #ph {
 }
 
 #prototype-root .clinic-radius-filters {
+  width: 100%;
   flex: none;
+  min-width: 0;
 }
 
 #prototype-root .clinic-error {
@@ -2284,7 +2287,11 @@ body.native-app #ph {
 }
 
 #prototype-root .clinic-result-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   min-height: 70px;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 8px;
   border: 1px solid var(--ln);
   border-radius: 16px;
@@ -2297,6 +2304,35 @@ body.native-app #ph {
   border-color: var(--a);
   background: var(--c);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12), var(--sh);
+}
+
+#prototype-root .clinic-result-select {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--t);
+  text-align: left;
+}
+
+#prototype-root .clinic-result-route {
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+
+#prototype-root .clinic-results-count {
+  border-radius: 12px;
+  background: var(--c);
+  padding: 10px 12px;
+  color: var(--m);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: var(--sh);
 }
 
 #prototype-root .community-stories.card {

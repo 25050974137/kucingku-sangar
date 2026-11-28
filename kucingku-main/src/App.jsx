@@ -51,6 +51,13 @@ const DEFAULT_TRACKER_LOCATION = {
   longitude: 112.7521,
 }
 
+const DEFAULT_CLINIC_LOCATION = {
+  latitude: -7.4726,
+  longitude: 112.4381,
+  cityName: 'Mojokerto',
+  label: 'Mojokerto, Jawa Timur',
+}
+
 function localDateKey() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -132,7 +139,10 @@ function classifyAndValidatePlace(item) {
   const shop = place.shop ?? (place.osm_key === 'shop' ? place.osm_value : '')
   const craft = place.craft ?? (place.osm_key === 'craft' ? place.osm_value : '')
   const explicitVeterinary =
-    amenity === 'veterinary' || healthcare === 'veterinary'
+    amenity === 'veterinary' ||
+    ['vet', 'veterinary', 'veterinarian'].includes(String(healthcare).toLowerCase()) ||
+    place['healthcare:speciality'] === 'veterinary' ||
+    place['healthcare:specialty'] === 'veterinary'
   const name = String(place.name ?? '').trim()
   const nameCategory =
     petPlaceNamePatterns.find(({ pattern }) => pattern.test(name))?.category ?? null
@@ -1019,7 +1029,7 @@ function emptyLegacyData(state) {
   state.clinicsLoaded = Boolean(state.clinics?.length)
   state.clinicFilter = 'Semua'
   state.clinicCategoryFilters = ['Klinik Hewan', 'Petshop', 'Grooming']
-  state.clinicRadiusKm = 3
+  state.clinicRadiusKm = 10
   state.clinicOpenNowOnly = false
   state.clinicSelectedPlaceId = null
   state.clinicSheetPosition = 'collapsed'
@@ -2221,7 +2231,7 @@ function App() {
         state.clinicSuggestions = []
         state.clinicSuggestionsLoading = false
       }
-      const clinicSearchRadiusKm = 3
+      const clinicSearchRadiusKm = 10
       const indonesiaBounds = { minLatitude: -11.5, maxLatitude: 6.5, minLongitude: 94.5, maxLongitude: 141.5 }
       const isIndonesiaCoordinate = (latitude, longitude) =>
         latitude >= indonesiaBounds.minLatitude && latitude <= indonesiaBounds.maxLatitude &&
@@ -2287,7 +2297,6 @@ function App() {
           tags['addr:street'] ||
           'Alamat tidak dicantumkan di OpenStreetMap'
         const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-        if (distanceKm > (Number(state.clinicRadiusKm) || clinicSearchRadiusKm)) return null
         const name = String(tags.name ?? '').trim()
         return {
           id: `${element.type}/${element.id}`,
@@ -2347,13 +2356,24 @@ function App() {
             action: 'places',
             latitude: center.latitude,
             longitude: center.longitude,
-            radiusKm: Number(state.clinicRadiusKm) || clinicSearchRadiusKm,
+            radiusKm: clinicSearchRadiusKm,
+            cityName: center.cityName || state.clinicQuery || '',
           }, controller.signal)
           if (requestId !== clinicRequestId || controller.signal.aborted) return
           clinicPlaces = (response.elements ?? [])
             .map((element) => parseClinicPlace(element, center))
             .filter(Boolean)
           sortClinicsFrom(center)
+          if (
+            !state.clinics.length &&
+            Number(state.clinicRadiusKm) < clinicSearchRadiusKm &&
+            source === 'manual' &&
+            !state.clinicOpenNowOnly
+          ) {
+            state.clinicRadiusKm = clinicSearchRadiusKm
+            sortClinicsFrom(center)
+            window.toast('Tidak ada tempat pada jarak tersebut. Jarak pencarian diperluas hingga 10 km.')
+          }
           state.clinicsLoaded = true
           state.clinicCacheHit = Boolean(response.cached)
           state.clinicError = ''
@@ -2501,14 +2521,14 @@ function App() {
         if (!clinicViewActive) {
           clinicViewActive = true
           if (!state.userLocation && !state.clinicSearchCenter && !state.clinicCenter) {
-            state.clinicSearchCenter = DEFAULT_TRACKER_LOCATION
-            state.clinicCenter = DEFAULT_TRACKER_LOCATION
+            state.clinicSearchCenter = DEFAULT_CLINIC_LOCATION
+            state.clinicCenter = DEFAULT_CLINIC_LOCATION
             state.clinicLocationSource = 'manual'
           }
         }
         if (state.clinicLocationSource === 'manual') {
           const center =
-            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_TRACKER_LOCATION
+            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_CLINIC_LOCATION
           if (
             !state.clinicLoading &&
             !state.clinicsLoaded &&
@@ -2525,7 +2545,7 @@ function App() {
         ) return
         if (!state.userLocation) {
           const center =
-            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_TRACKER_LOCATION
+            state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_CLINIC_LOCATION
           state.clinicLocationSource = 'manual'
           state.clinicCenter = center
           state.clinicSearchCenter = center
@@ -2611,6 +2631,65 @@ function App() {
           : `https://www.google.com/maps/dir/?api=1&destination=${destination}`
         window.location.href = routeUrl
       }
+      window.clinicRouteOnMap = async (clinicId) => {
+        const clinic = state.clinics?.find((place) => place.id === clinicId)
+        if (!clinic || !validNavigationPoint(clinic)) {
+          window.toast('Koordinat tempat tidak tersedia. Coba muat ulang daftar klinik.')
+          return
+        }
+        const origin = validNavigationPoint(state.userLocation)
+          ? state.userLocation
+          : state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_CLINIC_LOCATION
+        if (!validNavigationPoint(origin)) {
+          window.toast('Titik awal rute tidak tersedia.')
+          return
+        }
+        clinicRouteController?.abort()
+        const controller = new AbortController()
+        clinicRouteController = controller
+        const requestId = ++clinicRouteRequestId
+        const timeoutId = window.setTimeout(() => controller.abort(), 12000)
+        clinicMapSelectedPlaceId = clinicId
+        state.clinicSelectedPlaceId = clinicId
+        state.clinicSheetPosition = 'half'
+        state.clinicRoute = {
+          targetId: clinicId,
+          fallback: true,
+          coordinates: [
+            [Number(origin.longitude), Number(origin.latitude)],
+            [Number(clinic.longitude), Number(clinic.latitude)],
+          ],
+        }
+        window.R()
+        try {
+          const routeUrl =
+            `https://router.project-osrm.org/route/v1/driving/` +
+            `${Number(origin.longitude)},${Number(origin.latitude)};` +
+            `${Number(clinic.longitude)},${Number(clinic.latitude)}` +
+            '?overview=full&geometries=geojson'
+          const response = await fetch(routeUrl, { signal: controller.signal })
+          if (!response.ok) throw new Error(`Layanan rute merespons HTTP ${response.status}.`)
+          const result = await response.json()
+          const coordinates = result.routes?.[0]?.geometry?.coordinates
+          if (result.code !== 'Ok' || !Array.isArray(coordinates) || coordinates.length < 2) {
+            throw new Error('Rute jalan tidak tersedia untuk lokasi ini.')
+          }
+          if (requestId !== clinicRouteRequestId || controller.signal.aborted) return
+          state.clinicRoute = { targetId: clinicId, fallback: false, coordinates }
+        } catch (error) {
+          if (requestId !== clinicRouteRequestId) return
+          if (error.name !== 'AbortError') {
+            console.error('Rute jalan Klinik tidak dapat dimuat.', error)
+          }
+          window.toast('Rute jalan belum tersedia; garis langsung ke tempat ditampilkan.')
+        } finally {
+          window.clearTimeout(timeoutId)
+          if (requestId === clinicRouteRequestId) {
+            clinicRouteController = undefined
+            window.R()
+          }
+        }
+      }
       window.clinicSetFilter = (filter) => {
         state.clinicFilter = filter
         window.R()
@@ -2645,8 +2724,8 @@ function App() {
         if (Number(state.clinicRadiusKm) === radius) return
         state.clinicRadiusKm = radius
         const center = state.clinicSearchCenter ?? state.clinicCenter
-        if (center) void loadClinicsAt(center, state.clinicLocationSource || 'manual')
-        else window.R()
+        if (center) sortClinicsFrom(center)
+        window.R()
       }
       window.clinicToggleOpenNow = () => {
         state.clinicOpenNowOnly = !state.clinicOpenNowOnly
@@ -3052,8 +3131,14 @@ function App() {
         const categories = ['Klinik Hewan', 'Petshop', 'Grooming']
         const categoryFor = (place) => place.category === 'Pet shop' ? 'Petshop' : place.category === 'Grooming' ? 'Grooming' : 'Klinik Hewan'
         const selectedCategories = state.clinicCategoryFilters ?? categories
-        const radiusKm = Number(state.clinicRadiusKm) || 3
+        const radiusKm = Number(state.clinicRadiusKm) || clinicSearchRadiusKm
         const query = String(state.clinicQuery || '').trim()
+        const center =
+          state.clinicSearchCenter ?? state.clinicCenter ?? DEFAULT_CLINIC_LOCATION
+        const cityName =
+          center.cityName ||
+          String(center.label || query || '').split(',')[0].trim() ||
+          'area sekitar'
         const isFavorite = (id) => state.clinicFavorites?.some((favorite) => favorite.osm_id === id)
         const candidates = state.clinicShowSaved
           ? (state.clinicFavorites ?? []).map((favorite) => state.clinics?.find((place) => place.id === favorite.osm_id) ?? {
@@ -3105,9 +3190,11 @@ function App() {
           <h3>Ulasan komunitas</h3>${reviewSummary}${state.clinicReviewsLoading ? '<div class="clinic-loading">Memuat ulasan…</div>' : ''}${state.clinicReviewError ? `<div class="m" role="status">${clinicEscape(state.clinicReviewError)}</div>` : ''}${reviewList}
           ${state.clinicReviewForm ? `<label for="clinic-review-rating">Nilai</label><select id="clinic-review-rating"><option value="5">5 - Sangat baik</option><option value="4">4 - Baik</option><option value="3">3 - Cukup</option><option value="2">2 - Kurang</option><option value="1">1 - Buruk</option></select><label for="clinic-review-comment">Komentar</label><textarea id="clinic-review-comment" maxlength="2000" placeholder="Bagikan pengalaman Anda"></textarea><button type="button" class="btn s" onclick="clinicReviewSubmit()">Kirim ulasan</button>` : '<button type="button" class="btn s o" onclick="clinicToggleReviewForm()">Tulis ulasan</button>'}
         </section>` : ''
-        const cards = places.map((place) => `<button type="button" class="clinic-result-card ${place.id === state.clinicSelectedPlaceId ? 'is-selected' : ''}" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)" aria-label="Detail ${clinicEscape(place.name)}">
-          <span class="clinic-result-icon ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}" aria-hidden="true">${categoryFor(place) === 'Petshop' ? '◇' : categoryFor(place) === 'Grooming' ? '⌁' : '+'}</span>
-          <span class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><small>${categoryFor(place)} · ${Number(place.distanceKm || 0).toFixed(1)} km · ${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingStatus === 'Tidak diketahui' ? 'Jam buka tidak tersedia' : place.openingStatus}</small></span></button>`).join('')
+        const cards = places.map((place) => `<article class="clinic-result-card ${place.id === state.clinicSelectedPlaceId ? 'is-selected' : ''}">
+          <button type="button" class="clinic-result-select" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)" aria-label="Detail ${clinicEscape(place.name)}">
+            <span class="clinic-result-icon ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}" aria-hidden="true">${categoryFor(place) === 'Petshop' ? '◇' : categoryFor(place) === 'Grooming' ? '⌁' : '+'}</span>
+            <span class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><small>${categoryFor(place)} · ${Number(place.distanceKm || 0).toFixed(1)} km · ${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingStatus === 'Tidak diketahui' ? 'Jam buka tidak tersedia' : place.openingStatus}</small></span>
+          </button><button type="button" class="btn s clinic-result-route" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicRouteOnMap(this.dataset.clinicId)">Rute di Peta</button></article>`).join('')
         const empty = !state.clinicLoading && !state.clinicError && !state.clinicLocating ? '<div class="clinic-empty">Belum ada data di area ini, coba perbesar jarak atau pindah lokasi.</div>' : ''
         const position = ['collapsed', 'half', 'full'].includes(state.clinicSheetPosition) ? state.clinicSheetPosition : 'collapsed'
         return `<div class="clinic-screen"><p class="clinic-permission-note">Cari klinik, petshop, dan grooming berdasarkan lokasi. Peta tetap dapat digunakan tanpa izin GPS.</p>
@@ -3117,7 +3204,7 @@ function App() {
           <div class="clinic-filters clinic-radius-filters" aria-label="Jarak pencarian">${radiusChips}<button type="button" class="chip clinic-filter-chip ${state.clinicOpenNowOnly ? 'on' : ''}" aria-pressed="${Boolean(state.clinicOpenNowOnly)}" onclick="clinicToggleOpenNow()">Buka sekarang</button></div><p class="clinic-osm-note">Data dari OpenStreetMap, bisa belum lengkap.</p>
           ${offlineStatus}${errorStatus}${loadingStatus}<div class="clinic-map-wrap">${markerMap}<section class="clinic-bottom-sheet" data-sheet-position="${position}" aria-label="Daftar hasil klinik dan layanan hewan">
             <button type="button" class="clinic-sheet-handle" onclick="clinicSetSheetPosition('')" aria-label="Ubah tinggi daftar hasil"><span></span></button><div class="clinic-sheet-heading"><b>${state.clinicShowSaved ? 'Tempat tersimpan' : `${places.length} tempat terdekat`}</b><div class="clinic-sheet-positions"><button type="button" aria-label="Daftar ringkas" onclick="clinicSetSheetPosition('collapsed')">·</button><button type="button" aria-label="Daftar sedang" onclick="clinicSetSheetPosition('half')">·</button><button type="button" aria-label="Daftar penuh" onclick="clinicSetSheetPosition('full')">·</button></div></div>
-            ${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}<div class="clinic-sheet-list">${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></section></div></div>`
+            ${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}<div class="clinic-sheet-list">${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></section></div><div class="clinic-results-count" role="status">${state.clinicLoading ? 'Mencari tempat…' : places.length ? `Menemukan ${places.length} tempat di sekitar ${clinicEscape(cityName)}` : `Data tempat belum ditemukan di sekitar ${clinicEscape(cityName)}. Coba pilih jarak yang lebih luas.`}</div></div>`
       }
       window.clinicCloseDetail = () => {
         state.clinicSelectedPlaceId = null
@@ -3158,14 +3245,14 @@ function App() {
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
-        const labels = ['Feed', 'Adopsi', 'Peta & Klinik']
+        const labels = ['Feed', 'Adopsi', 'Klinik']
         const tabs = labels
           .map(
             (label, index) =>
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn community-post-button" onclick="newPost()" aria-label="Buat postingan">+ Posting</button><button type="button" class="btn o community-message-button" onclick="openInbox()" aria-label="Pesan langsung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Pesan</span></button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -3820,7 +3907,7 @@ function App() {
           state.clinicSearchCenter ??
           state.clinicCenter ??
           state.userLocation ??
-          DEFAULT_TRACKER_LOCATION
+          DEFAULT_CLINIC_LOCATION
         if (
           currentClinicMap &&
           state.tab === 3 &&
@@ -3828,7 +3915,7 @@ function App() {
           clinicCenter
         ) {
           const categories = state.clinicCategoryFilters ?? ['Klinik Hewan', 'Petshop', 'Grooming']
-          const radiusKm = Number(state.clinicRadiusKm) || 3
+          const radiusKm = Number(state.clinicRadiusKm) || clinicSearchRadiusKm
           const clinicMapPlaces = (state.clinics ?? []).filter(
             (place) => {
               const category =
