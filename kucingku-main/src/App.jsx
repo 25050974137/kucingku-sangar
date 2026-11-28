@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Capacitor } from '@capacitor/core'
 import L from 'leaflet'
 import prototypeHtml from '../KucingKu (8).html?raw'
+import { distanceMeters, summarizeTrackerMovement } from './trackerMetrics.js'
 import {
   getSession,
   deleteCommunityLikes,
@@ -57,18 +58,6 @@ function localDateKey() {
 
 function parseIntegerAmount(value) {
   return Number(String(value ?? '').replace(/\D/g, '')) || 0
-}
-
-function distanceMeters(first, second) {
-  const radians = (degrees) => (degrees * Math.PI) / 180
-  const latitudeDelta = radians(second.latitude - first.latitude)
-  const longitudeDelta = radians(second.longitude - first.longitude)
-  const haversine =
-    Math.sin(latitudeDelta / 2) ** 2 +
-    Math.cos(radians(first.latitude)) *
-      Math.cos(radians(second.latitude)) *
-      Math.sin(longitudeDelta / 2) ** 2
-  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
 }
 
 function validNavigationPoint(point) {
@@ -2117,20 +2106,21 @@ function App() {
         const formatDistance = (meters) =>
           meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`
         const dailyDistanceLabel = todayPoints.length > 1 ? formatDistance(dailyDistance) : '—'
-        let speed = point?.speed == null ? null : Number(point.speed)
-        if ((!Number.isFinite(speed) || speed < 0) && todayPoints.length > 1) {
-          const previous = todayPoints[todayPoints.length - 2]
-          const current = todayPoints[todayPoints.length - 1]
-          const elapsed = (Date.parse(current.created_at) - Date.parse(previous.created_at)) / 1000
-          if (elapsed > 0 && elapsed <= 30) speed = distanceMeters(previous, current) / elapsed
-        }
-        const activity = speed == null || !Number.isFinite(speed)
-          ? '—'
-          : speed >= 2
-            ? 'Berlari'
-            : speed >= 0.5
-              ? 'Berjalan'
-              : 'Diam'
+        const previousPoint = todayPoints.length > 1 ? todayPoints[todayPoints.length - 2] : null
+        const movement = summarizeTrackerMovement(point, previousPoint)
+        const activity = movement.activity
+        const speedLabel = movement.speedMetersPerSecond === null
+          ? movement.movementUncertain
+            ? `Belum pasti · akurasi GPS ±${Math.round(movement.uncertaintyMeters)} m`
+            : 'Belum tersedia'
+          : `${movement.speedMetersPerSecond.toFixed(1)} m/s${movement.speedEstimated ? ' · perkiraan' : ''}`
+        const directionLabel = movement.direction ?? 'Belum tersedia'
+        const altitudeLabel = point?.altitude == null || !Number.isFinite(Number(point.altitude))
+          ? 'Belum tersedia'
+          : `≈${Math.round(Number(point.altitude))} mdpl`
+        const accuracyLabel = point?.accuracy == null || !Number.isFinite(Number(point.accuracy))
+          ? 'Belum tersedia'
+          : `±${Math.round(Number(point.accuracy))} m`
         const navigationActive = Boolean(state.trackerNavigationActive)
         const signalLabel = isOnline
           ? 'Live GPS · Baru saja'
@@ -2159,6 +2149,13 @@ function App() {
             <div><b>${escapeHtml(activity)}</b><span>Aktivitas</span></div>
             <div><b>${escapeHtml(dailyDistanceLabel)}</b><span>Jelajah</span></div>
           </div>
+          <div class="tracker-motion-details" aria-label="Detail gerakan dan GPS">
+            <div><span>Kecepatan</span><b>${escapeHtml(speedLabel)}</b></div>
+            <div><span>Arah</span><b>${escapeHtml(directionLabel)}</b></div>
+            <div><span>Ketinggian GPS</span><b>${escapeHtml(altitudeLabel)}</b></div>
+            <div><span>Akurasi GPS</span><b>${escapeHtml(accuracyLabel)}</b></div>
+          </div>
+          <p class="tracker-motion-note">Kecepatan dapat diperkirakan dari dua titik GPS jika sensor tidak memberi data. Ketinggian adalah perkiraan GPS dan bisa berbeda dari mdpl sebenarnya.</p>
           <div class="tracker-map-actions tracker-map-actions-three">
             <button type="button" class="btn tracker-primary-action" ${(point && state.trackerRole === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Rute' : 'Rute ke Kucing'}</button>
             <button type="button" class="btn o tracker-primary-action" onclick="centerTrackerMap()">Pusatkan</button>
