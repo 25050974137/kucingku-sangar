@@ -4634,42 +4634,56 @@ body.native-app #ph {
 
 #prototype-root .community-header.page-header {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
   align-items: center;
   box-sizing: border-box;
   margin: 0 0 8px;
-  padding: 12px 14px 8px;
+  padding: 12px 16px 8px;
 }
 
 #prototype-root .community-header h1 {
   min-width: 0;
   margin: 0;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: center;
 }
 
 #prototype-root .community-create-button,
 #prototype-root .community-header-spacer {
   display: grid;
-  width: 44px;
-  height: 32px;
+  width: 40px;
+  height: 36px;
   place-items: center;
 }
 
 #prototype-root .community-create-button {
   justify-self: start;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: 50%;
   background: transparent;
   padding: 0;
   color: #0f172a;
-  font: inherit;
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1;
   cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+#prototype-root .community-create-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  cursor: pointer;
+}
+
+#prototype-root .community-create-button:hover,
+#prototype-root .community-create-button:focus-visible {
+  background: #f1f5f9;
 }
 
 #prototype-root .community-create-button:focus-visible {
@@ -4960,4 +4974,183 @@ body.native-app #ph {
   color: #64748b;
   font-size: 13px;
   text-align: center;
+}
+
+#prototype-root .community-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 16px 10px;
+  box-shadow: none;
+  overflow: visible;
+}
+
+#prototype-root .community-tabs .chip {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#prototype-root .community-panel .community-stories {
+  padding: 8px 16px 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+#prototype-root .community-panel .community-stories .story-rail {
+  gap: 10px;
+  padding: 0;
+}
+
+#prototype-root .community-panel .community-stories .story-entry {
+  width: 72px;
+  min-width: 72px;
+  flex: 0 0 72px;
+  gap: 0;
+}
+
+#prototype-root .community-panel .community-stories .story-ring {
+  width: 64px;
+  height: 64px;
+}
+
+#prototype-root .community-panel .community-stories .story-ring--own,
+#prototype-root .community-panel .story-entry-avatar-button,
+#prototype-root .community-panel .story-own-avatar-wrap {
+  width: 64px;
+  height: 64px;
+}
+
+#prototype-root .community-panel .story-own-avatar-wrap {
+  position: relative;
+  display: block;
+  flex: 0 0 64px;
+}
+
+#prototype-root .community-panel .story-entry-avatar-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+#prototype-root .community-panel .story-add-badge {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  background: #2563eb;
+  font-size: 14px;
+}
+
+#prototype-root .community-panel .community-stories .story-label {
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+
+#prototype-root .community-panel .post-header {
+  min-height: 56px;
+  padding: 10px 16px;
+}
+
+#prototype-root .feed-post-avatar {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+}
+
+#prototype-root .community-panel .post-author-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+#prototype-root .community-panel .post-menu-button {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+
+#prototype-root .community-panel .post-menu-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+#prototype-root .community-panel .post-action-bar {
+  padding: 10px 16px 6px;
+}
+
+#prototype-root .community-panel .post-action-group {
+  gap: 14px;
+}
+
+#prototype-root .community-panel .post-action-bar .post-action-btn {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  flex-basis: 32px;
+}
+
+#prototype-root .community-panel .post-action-bar .post-action-btn svg {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+#prototype-root .community-media-actions > .btn,
+#prototype-root .community-gallery-picker {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+#prototype-root .community-compose > .btn.w {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+#prototype-root .community-camera-controls button {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+#prototype-root .community-camera-controls .community-camera-shutter {
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  flex-basis: 56px;
+  border-radius: 50%;
+}
+
+#prototype-root .feed-comment-compose input {
+  height: 38px;
+  min-height: 38px;
+}
+
+#prototype-root .feed-comment-compose button {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
 }

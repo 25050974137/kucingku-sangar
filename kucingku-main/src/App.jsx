@@ -1849,7 +1849,7 @@ function App() {
           ? panels[selected]()
           : '<div class="empty">Konten komunitas belum tersedia.</div>'
         const headerAction = selected === 0
-          ? '<button type="button" class="community-create-button" onclick="newPost()" aria-label="Buat postingan baru">+</button>'
+          ? '<button type="button" class="community-create-button" onclick="newPost()" aria-label="Buat postingan baru"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2.2"></path></svg></button>'
           : '<span class="community-header-spacer" aria-hidden="true"></span>'
         return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header">${headerAction}<h1>Komunitas</h1><span class="community-header-spacer" aria-hidden="true"></span></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
@@ -2964,7 +2964,7 @@ function App() {
         const ownStoryAvatar = ownStoryPhoto
           ? `<img src="${socialEscape(ownStoryPhoto)}" alt="">`
           : socialEscape(initials(state.name))
-        const ownStoryEntry = `<div class="story-entry story-entry-own"><button type="button" class="story-entry-avatar-button" onclick="newStory()" aria-label="Buat story"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button><span class="story-label">Cerita Anda</span></div>`
+        const ownStoryEntry = `<div class="story-entry story-entry-own"><span class="story-own-avatar-wrap"><button type="button" class="story-entry-avatar-button" onclick="newStory()" aria-label="Buat story"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button></span><span class="story-label">Cerita Anda</span></div>`
         const posts = (Array.isArray(state.fp) ? state.fp : [])
           .map((value, index) => ({ value, index }))
           .filter(({ value }) => value && typeof value === 'object')
