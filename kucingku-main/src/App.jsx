@@ -3070,10 +3070,10 @@ function App() {
         const selectedPlace = places.find((place) => place.id === state.clinicSelectedPlaceId) ?? candidates.find((place) => place.id === state.clinicSelectedPlaceId)
         const counts = Object.fromEntries(categories.map((category) => [category, (state.clinics ?? []).filter((place) => categoryFor(place) === category).length]))
         const filters = [['Semua', selectedCategories.length === categories.length], ...categories.map((category) => [category, selectedCategories.includes(category)])].map(([label, selected]) =>
-          `<button type="button" class="btn s clinic-filter-chip ${selected ? '' : 'o'}" aria-pressed="${selected}" onclick="clinicToggleCategory('${label}')">${label === 'Semua' ? label : `${label} · ${counts[label]}`}</button>`,
+          `<button type="button" class="chip clinic-filter-chip ${selected ? 'on' : ''}" aria-pressed="${selected}" onclick="clinicToggleCategory('${label}')">${label === 'Semua' ? label : `${label} · ${counts[label]}`}</button>`,
         ).join('')
         const radiusChips = [1, 3, 5, 10].map((radius) =>
-          `<button type="button" class="btn s clinic-filter-chip ${Number(state.clinicRadiusKm) === radius ? '' : 'o'}" aria-pressed="${Number(state.clinicRadiusKm) === radius}" onclick="clinicSetRadius(${radius})">${radius} km</button>`,
+          `<button type="button" class="chip clinic-filter-chip ${Number(state.clinicRadiusKm) === radius ? 'on' : ''}" aria-pressed="${Number(state.clinicRadiusKm) === radius}" onclick="clinicSetRadius(${radius})">${radius} km</button>`,
         ).join('')
         const suggestions = (state.clinicSuggestions ?? []).map((suggestion, index) =>
           `<button type="button" class="clinic-suggestion" role="option" onclick="clinicChooseSuggestion(${index})"><span>${clinicEscape(suggestion.label)}</span>${suggestion.detail ? `<small>${clinicEscape(suggestion.detail)}</small>` : '<small>Riwayat pencarian</small>'}</button>`,
@@ -3093,7 +3093,7 @@ function App() {
           ? `<div class="clinic-review-summary">${(reviews.reduce((sum, review) => sum + Number(review.rating), 0) / reviews.length).toFixed(1)} / 5 · ${reviews.length} ulasan KucingKu</div>`
           : '<div class="clinic-review-summary">Belum ada ulasan komunitas.</div>'
         const reviewList = reviews.map((review) => `<div class="clinic-review"><b>${review.rating} / 5</b><span>${clinicEscape(review.comment)}</span><small>${new Date(review.created_at).toLocaleDateString('id-ID')}</small></div>`).join('')
-        const detail = selectedPlace ? `<section class="clinic-detail" aria-label="Detail tempat">
+        const detail = selectedPlace ? `<section class="clinic-detail card" aria-label="Detail tempat">
           <button type="button" class="btn s o clinic-back" onclick="clinicCloseDetail()">Kembali ke hasil</button>
           <span class="tag clinic-category-badge ${categoryFor(selectedPlace) === 'Petshop' ? 'petshop' : categoryFor(selectedPlace) === 'Grooming' ? 'grooming' : 'veterinary'}">${categoryFor(selectedPlace)}</span>
           <h2>${clinicEscape(selectedPlace.name)}</h2><div class="m">${clinicEscape(selectedPlace.address || 'Alamat tidak dicantumkan di OpenStreetMap')}</div>
@@ -3114,7 +3114,7 @@ function App() {
           <div class="clinic-search" role="search"><button type="button" class="clinic-location-button" aria-label="Gunakan lokasi saya" title="Gunakan lokasi saya" onclick="clinicUseLocation()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
           <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota, jalan, tempat, atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, tempat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
           <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div><button type="button" class="btn s o clinic-saved-button" onclick="clinicToggleSaved()">${state.clinicShowSaved ? 'Hasil terdekat' : 'Tersimpan'}</button></div>
-          <div class="clinic-filters clinic-radius-filters" aria-label="Jarak pencarian">${radiusChips}<button type="button" class="btn s clinic-filter-chip ${state.clinicOpenNowOnly ? '' : 'o'}" aria-pressed="${Boolean(state.clinicOpenNowOnly)}" onclick="clinicToggleOpenNow()">Buka sekarang</button></div><p class="clinic-osm-note">Data dari OpenStreetMap, bisa belum lengkap.</p>
+          <div class="clinic-filters clinic-radius-filters" aria-label="Jarak pencarian">${radiusChips}<button type="button" class="chip clinic-filter-chip ${state.clinicOpenNowOnly ? 'on' : ''}" aria-pressed="${Boolean(state.clinicOpenNowOnly)}" onclick="clinicToggleOpenNow()">Buka sekarang</button></div><p class="clinic-osm-note">Data dari OpenStreetMap, bisa belum lengkap.</p>
           ${offlineStatus}${errorStatus}${loadingStatus}<div class="clinic-map-wrap">${markerMap}<section class="clinic-bottom-sheet" data-sheet-position="${position}" aria-label="Daftar hasil klinik dan layanan hewan">
             <button type="button" class="clinic-sheet-handle" onclick="clinicSetSheetPosition('')" aria-label="Ubah tinggi daftar hasil"><span></span></button><div class="clinic-sheet-heading"><b>${state.clinicShowSaved ? 'Tempat tersimpan' : `${places.length} tempat terdekat`}</b><div class="clinic-sheet-positions"><button type="button" aria-label="Daftar ringkas" onclick="clinicSetSheetPosition('collapsed')">·</button><button type="button" aria-label="Daftar sedang" onclick="clinicSetSheetPosition('half')">·</button><button type="button" aria-label="Daftar penuh" onclick="clinicSetSheetPosition('full')">·</button></div></div>
             ${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}<div class="clinic-sheet-list">${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></section></div></div>`
@@ -3165,7 +3165,7 @@ function App() {
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<section class="community-screen" aria-label="Komunitas"><header class="community-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn s community-post-button" onclick="newPost()" aria-label="Buat postingan">+ Posting</button><button type="button" class="btn s o community-message-button" onclick="openInbox()" aria-label="Pesan langsung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Pesan</span></button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></section>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn community-post-button" onclick="newPost()" aria-label="Buat postingan">+ Posting</button><button type="button" class="btn o community-message-button" onclick="openInbox()" aria-label="Pesan langsung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 3v-14Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Pesan</span></button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -3476,14 +3476,17 @@ function App() {
               ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
             </section>`
           : window.gps()
-        return `<main class="tracker-page">
-          <header class="tracker-header">
-            <div class="tracker-cat-card" role="group" aria-label="Pilih kucing">${profilePills}</div>
-            <div class="tracker-mode-switch" role="group" aria-label="Mode pelacakan">
-              <button type="button" class="${mode === 'monitor' ? 'is-active' : ''}" aria-pressed="${mode === 'monitor'}" onclick="setTrackerTransmitterMode(false)">Pantau</button>
-              <button type="button" class="${mode === 'transmitter' ? 'is-active' : ''}" aria-pressed="${mode === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="setTrackerTransmitterMode(true)">Mode Kalung</button>
+        return `<main class="tracker-page app-page">
+          <header class="tracker-header page-header">
+            <h1>Lacak</h1>
+            <div class="seg tracker-mode-switch" role="group" aria-label="Mode pelacakan">
+              <button type="button" class="chip ${mode === 'monitor' ? 'on' : ''}" aria-pressed="${mode === 'monitor'}" onclick="setTrackerTransmitterMode(false)">Pantau</button>
+              <button type="button" class="chip ${mode === 'transmitter' ? 'on' : ''}" aria-pressed="${mode === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="setTrackerTransmitterMode(true)">Mode Kalung</button>
             </div>
           </header>
+          <section class="card tracker-profile-card" aria-label="Pemilih profil kucing">
+            <div class="tracker-cat-card" role="group" aria-label="Pilih kucing">${profilePills}</div>
+          </section>
           <div class="tracker-map-wrap">${window.mapv()}</div>
           ${modePanel}
         </main>`
@@ -4334,7 +4337,7 @@ function App() {
         const ownStoryEntry = ownStory
           ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Story Anda</span></button>`
           : `<button type="button" class="story-entry" onclick="newStory()" aria-label="Buat story"><span class="story-ring add"><span aria-hidden="true">+</span></span><span class="story-label">Story Anda</span></button>`
-        return `<section class="community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${ownStoryEntry}${storyEntries || '<span class="community-stories-empty">Belum ada story baru.</span>'}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
+        return `<section class="card community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${ownStoryEntry}${storyEntries || '<span class="community-stories-empty">Belum ada story baru.</span>'}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
       }
       const closeStoryTimer = () => window.clearTimeout(storyTimer)
       const initials = (name) =>

@@ -2154,3 +2154,177 @@ body.native-app #ph {
   }
 }
 
+#prototype-root #sc:has(.tracker-page),
+#prototype-root #sc:has(.community-screen) {
+  padding-bottom: calc(105px + env(safe-area-inset-bottom));
+}
+
+#prototype-root .app-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0;
+  background: transparent;
+}
+
+#prototype-root .page-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+#prototype-root .app-page .page-header h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+#prototype-root .community-screen {
+  padding-bottom: 0;
+}
+
+#prototype-root .community-header-actions .btn {
+  min-height: 44px;
+  margin: 0;
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+#prototype-root .community-tabs .chip {
+  min-height: 0;
+  border-radius: 14px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#prototype-root .tracker-header {
+  margin-bottom: 14px;
+}
+
+#prototype-root .tracker-mode-switch {
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  border-radius: 18px;
+  padding: 4px;
+  background: var(--c);
+}
+
+#prototype-root .app-page .tracker-mode-switch button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 14px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--m);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#prototype-root .app-page .tracker-mode-switch button.on {
+  background: var(--a);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.3);
+}
+
+#prototype-root .tracker-profile-card {
+  margin-bottom: 14px;
+  padding: 16px;
+}
+
+#prototype-root .tracker-mode-card {
+  margin-bottom: 14px;
+  border: 1px solid var(--ln);
+  border-radius: 20px;
+  background: var(--c);
+  padding: 16px;
+  box-shadow: var(--sh);
+}
+
+#prototype-root .app-page .tracker-primary-action {
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 10px 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-transmitter-actions .btn {
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+
+#prototype-root .clinic-filter-chip {
+  min-height: 0;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 14px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#prototype-root .clinic-detail.card {
+  margin: 0 0 12px;
+  border: 1px solid var(--ln);
+  border-radius: 20px;
+  background: var(--c);
+  padding: 16px;
+  box-shadow: var(--sh);
+}
+
+#prototype-root .clinic-result-card {
+  min-height: 70px;
+  margin: 0 0 8px;
+  border: 1px solid var(--ln);
+  border-radius: 16px;
+  background: var(--c);
+  padding: 10px 12px;
+  box-shadow: var(--sh);
+}
+
+#prototype-root .clinic-result-card.is-selected {
+  border-color: var(--a);
+  background: var(--c);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12), var(--sh);
+}
+
+#prototype-root .community-stories.card {
+  margin: 0 0 14px;
+  border-radius: 20px;
+  background: var(--c);
+  padding: 16px;
+  box-shadow: var(--sh);
+}
+
+#prototype-root .community-adoption-card {
+  border: 1px solid var(--ln);
+  border-radius: 20px;
+  background: var(--c);
+  padding: 16px;
+  box-shadow: var(--sh);
+}
+
+@media (max-width: 360px) {
+  #prototype-root .community-header-actions .btn {
+    padding: 8px 9px;
+    font-size: 12px;
+  }
+
+  #prototype-root .app-page .tracker-mode-switch button {
+    padding-right: 8px;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+}
+
