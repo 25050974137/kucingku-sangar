@@ -905,7 +905,7 @@ window.__pp=()=>PP;
 /* ---------- FEED ---------- */
 const pav=p=>{
   if(p.me&&S.pph){
-    return `<img src="${S.pph}" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 0 0 2px #fff, 0 0 0 3.5px #0d9488">`;
+    return `<img class="post-avatar-photo" src="${S.pph}" alt="">`;
   }
   const name=p.a||'Pengguna';
   const initial=name.trim()[0]?name.trim()[0].toUpperCase():'P';
@@ -1082,41 +1082,44 @@ feed=function(){
   };
   const activeCat=cat();
   const catLabel=activeCat&&activeCat.n!=='-'?`${activeCat.n}${activeCat.r!=='-'?' · '+activeCat.r:''}`:null;
-  return `<div class="card r" onclick="newPost()" style="cursor:pointer;gap:12px">${pav({a:S.name,me:1})}<div class="m" style="flex:1">Tulis postingan baru…</div>${I('cam',20)}</div>`+chips('ffc',['Semua','Diskusi','Tips','Tanya'])+(L.map(([p,i])=>{
+  return `<button type="button" class="card feed-composer" onclick="newPost()">${pav({a:S.name,me:1})}<span class="feed-composer-prompt">Tulis postingan baru…</span><span class="feed-composer-camera" aria-hidden="true">${I('cam',20)}</span></button>`+`<div class="feed-category-filters">${chips('ffc',['Semua','Diskusi','Tips','Tanya'])}</div>`+(L.map(([p,i])=>{
     const pPhotos=(p.photos&&p.photos.length)?p.photos:(p.photo?[p.photo]:[]);
     let galleryHtml='';
     if(pPhotos.length===1){
-      galleryHtml=`<div class="post-media-container"><img class="pimg" src="${pPhotos[0]}" alt="" style="width:100%;height:340px;border-radius:22px;object-fit:cover;display:block">${catLabel?`<div class="media-tag-badge">${I('tag',12)} ${esc(catLabel)}</div>`:''}</div>`;
+      galleryHtml=`<div class="post-media-container"><img class="pimg" src="${pPhotos[0]}" alt="">${catLabel?`<div class="media-tag-badge">${I('tag',12)} ${esc(catLabel)}</div>`:''}</div>`;
     }else if(pPhotos.length>1){
       galleryHtml=`<div class="post-gallery-wrapper"><div class="gallery-badge" id="gbadge-${i}">1/${pPhotos.length}</div><div class="post-gallery" onscroll="window.handleGalleryScroll(this,${i})">${pPhotos.map((src,idx)=>`<img src="${src}" class="pimg-slide" alt="Foto ${idx+1}">`).join('')}</div>${catLabel?`<div class="media-tag-badge">${I('tag',12)} ${esc(catLabel)}</div>`:''}<div class="gallery-dots-bar" id="gdots-${i}">${pPhotos.map((_,idx)=>`<span class="gdot ${idx===0?'active':''}"></span>`).join('')}</div></div>`;
     }
     const catDisplay=(p.cat==='Cerita'||!p.cat)?'Diskusi':p.cat;
     const topCm=topComments(p);
+    const categoryClass=catDisplay==='Tips'?'tips':catDisplay==='Tanya'?'tanya':'diskusi';
 
     return `<div class="card post-card">
-      <div class="r" style="gap:10px;align-items:center">
-        <div style="cursor:${p.me?'default':'pointer'}" ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${pav(p)}</div>
-        <div style="flex:1;min-width:0">
-          <div class="r" style="gap:6px;align-items:center">
-            <h3 style="cursor:${p.me?'default':'pointer'};font-weight:700;font-size:15px;margin:0" ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${esc(p.a)}</h3>
-            <span class="tag-pill">${esc(catDisplay)}</span>
+      <div class="post-header">
+        <div class="post-author-avatar" style="cursor:${p.me?'default':'pointer'}" ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${pav(p)}</div>
+        <div class="post-author-info">
+          <div class="post-author-line">
+            <h3 class="post-author-name" style="cursor:${p.me?'default':'pointer'}" ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${esc(p.a)}</h3>
+            <span class="tag-pill tag-pill--${categoryClass}">${esc(catDisplay)}</span>
           </div>
-          <div class="m" style="font-size:12px;margin-top:2px">${rel(p.t)}</div>
+          <div class="m post-time">${rel(p.t)}</div>
         </div>
-        ${p.me?rm('fp',i,'Postingan'):''}
+        ${p.me?`<button type="button" class="post-delete" aria-label="Hapus postingan" onclick="del(S.fp,${i},'Postingan')">${I('trash',18)}</button>`:''}
       </div>
+
+      ${p.txt?`<div class="post-caption"><b ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${esc(p.a)}</b> ${formatHashtags(esc(p.txt))}</div>`:''}
 
       ${galleryHtml}
 
       <div class="r post-action-bar">
         <div class="post-action-btn ${p.k?'liked':''}" onclick="fLike(${i})">
-          ${I('heart',20,p.k)} <span>${p.l||0}</span>
+          ${I('heart',20,p.k)} <span>Suka</span><span>${p.l||0}</span>
         </div>
         <div class="post-action-btn" onclick="fCm(${i})">
-          ${I('msg',20)} <span>${p.cm?p.cm.length:0}</span>
+          ${I('msg',20)} <span>Komentar</span><span>${p.cm?p.cm.length:0}</span>
         </div>
         <div class="post-action-btn" onclick="fShare(${i})">
-          ${I('send',20)}
+          ${I('send',20)} <span>Bagikan</span>
         </div>
         <div class="post-action-btn bookmark-btn ${p.saved?'saved':''}" style="margin-left:auto" onclick="fSavePost(${i})">
           ${I('bookmark',20,p.saved)}
@@ -1124,8 +1127,6 @@ feed=function(){
       </div>
 
       ${p.l>0?`<div class="liked-by-line"><div class="liked-avatars"><span class="mini-av">I</span>${p.l>1?`<span class="mini-av alt">A</span>`:''}</div><span>Disukai <b>Iqbal</b> ${p.l>1?`dan <b>${p.l-1} lainnya</b>`:''}</span></div>`:''}
-
-      ${p.txt?`<div class="post-caption"><b ${p.me?'':`onclick="openUserCard('${p.authorId}')"`}>${esc(p.a)}</b> ${formatHashtags(esc(p.txt))}</div>`:''}
 
       ${p.cm&&p.cm.length>0?`<div class="comments-toggle-link" onclick="fCm(${i})">Lihat semua ${p.cm.length} komentar</div>`:''}
 

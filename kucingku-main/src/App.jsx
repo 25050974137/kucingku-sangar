@@ -1842,7 +1842,7 @@ function App() {
               `<button type="button" class="chip ${selected === index ? 'on' : ''}" role="tab" aria-selected="${selected === index}" onclick="communitySetTab(${index})">${label}</button>`,
           )
           .join('')
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1><div class="community-header-actions"><button type="button" class="btn s o community-message-button" aria-label="Buka pesan" onclick="openInbox()">Pesan</button></div></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panels[selected]?.() ?? '<div class="empty">Konten komunitas belum tersedia.</div>'}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -2899,10 +2899,12 @@ function App() {
           .filter((story) => story.__rowId !== ownStory?.__rowId)
           .map((story) => `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(story.__rowId)}')" aria-label="Lihat story ${socialEscape(story.authorName || 'Pengguna')}"><span class="story-ring"><span class="story-avatar">${story.photo ? `<img src="${socialEscape(story.photo)}" alt="">` : socialEscape(initials(story.authorName))}</span></span><span class="story-label">${socialEscape(story.authorName || 'Pengguna')}</span></button>`)
           .join('')
+        const addStoryEntry = `<button type="button" class="story-entry story-entry-add" onclick="newStory()" aria-label="Buat story"><span class="story-ring add"><span aria-hidden="true">+</span></span><span class="story-label">Story Anda</span></button>`
         const ownStoryEntry = ownStory
-          ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Story Anda</span></button>`
-          : `<button type="button" class="story-entry" onclick="newStory()" aria-label="Buat story"><span class="story-ring add"><span aria-hidden="true">+</span></span><span class="story-label">Story Anda</span></button>`
-        return `<section class="card community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${ownStoryEntry}${storyEntries || '<span class="community-stories-empty">Belum ada story baru.</span>'}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
+          ? `<button type="button" class="story-entry" onclick="storyOpen('${socialEscape(ownStory.__rowId)}')" aria-label="Lihat story Anda"><span class="story-ring"><span class="story-avatar">${ownStory.photo ? `<img src="${socialEscape(ownStory.photo)}" alt="">` : socialEscape(initials(state.name))}</span></span><span class="story-label">Cerita Anda</span></button>`
+          : ''
+        const storyEmptyState = storyEntries || ownStory ? '' : '<span class="community-stories-empty">Belum ada story baru.</span>'
+        return `<section class="card community-stories" aria-label="Sorotan kucing sekitar"><div class="community-stories-heading">Sorotan kucing sekitar</div><div class="story-rail">${addStoryEntry}${ownStoryEntry}${storyEntries}${storyEmptyState}</div></section>${originalCommunityFeed?.() ?? '<div class="empty">Feed komunitas belum tersedia.</div>'}`
       }
       const closeStoryTimer = () => window.clearTimeout(storyTimer)
       const initials = (name) =>
