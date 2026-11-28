@@ -161,10 +161,7 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
   }
 
   const locationName = String(areaName ?? '').trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
-  const response = await requestGeminiModel(
-    'gemini-3.5-flash-lite',
-    apiKey,
-    {
+  const requestBody = {
       contents: [{
         role: 'user',
         parts: [{
@@ -177,9 +174,20 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
         maxOutputTokens: 4096,
         responseMimeType: 'application/json',
       },
-    },
-    signal,
-  )
+    }
+  let response
+  for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
+    response = await requestGeminiModel(
+      GEMINI_MODELS[index],
+      apiKey,
+      requestBody,
+      signal,
+    )
+    if (!RETRYABLE_STATUSES.has(response.status) || index === GEMINI_MODELS.length - 1) {
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800))
+  }
 
   let payload
   try {
@@ -202,24 +210,38 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
 
   let directory
   try {
-    directory = JSON.parse(text)
+    directory = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/gi, ''))
   } catch {
     throw new Error('Gemini mengembalikan direktori dengan format JSON yang tidak valid.')
   }
-  if (!Array.isArray(directory?.places)) {
+  const places = Array.isArray(directory)
+    ? directory
+    : directory?.places ?? directory?.results ?? directory?.businesses
+  if (!Array.isArray(places)) {
     throw new Error('Gemini tidak mengembalikan daftar tempat yang valid.')
   }
 
-  const categories = new Set(['Klinik Hewan', 'Petshop', 'Grooming'])
-  return directory.places
+  const normalizeCategory = (category, name) => {
+    const text = `${String(category ?? '')} ${String(name ?? '')}`.toLocaleLowerCase('id-ID')
+    if (/klinik|dokter|veterin|veterinar|\bvet\b/.test(text)) return 'Klinik Hewan'
+    if (/groom|salon|mandi|pet\s*wash/.test(text)) return 'Grooming'
+    if (/pet\s*shop|petshop|pet\s*store|pet\s*mart/.test(text)) return 'Petshop'
+    return null
+  }
+  return places
+    .map((place) => ({
+      name: String(place?.name ?? place?.businessName ?? '').trim(),
+      category: normalizeCategory(place?.category ?? place?.type, place?.name ?? place?.businessName),
+      latitude: Number(place?.latitude ?? place?.lat),
+      longitude: Number(place?.longitude ?? place?.lon ?? place?.lng),
+      address: String(place?.address ?? place?.streetAddress ?? place?.street ?? '').trim(),
+    }))
     .filter((place) => {
-      const placeLatitude = Number(place?.latitude)
-      const placeLongitude = Number(place?.longitude)
+      const placeLatitude = place.latitude
+      const placeLongitude = place.longitude
       return (
-        typeof place?.name === 'string' &&
-        place.name.trim() &&
-        categories.has(place.category) &&
-        typeof place.address === 'string' &&
+        place.name &&
+        place.category &&
         place.address.trim() &&
         Number.isFinite(placeLatitude) &&
         Number.isFinite(placeLongitude) &&
@@ -230,11 +252,4 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
       )
     })
     .slice(0, 12)
-    .map((place) => ({
-      name: place.name.trim(),
-      category: place.category,
-      latitude: Number(place.latitude),
-      longitude: Number(place.longitude),
-      address: place.address.trim(),
-    }))
 }
