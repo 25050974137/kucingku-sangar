@@ -1835,6 +1835,11 @@ function App() {
         state.sub[1] = index
         window.R()
       }
+      window.openCommunityCreateMenu = () => {
+        window.open_(
+          `<section class="community-create-menu"><h2>Buat sesuatu</h2><button type="button" onclick="newPost()">Postingan Baru</button><button type="button" onclick="newStory()">Story Baru</button><button type="button" class="community-create-cancel" onclick="cl_()">Batal</button></section>`,
+        )
+      }
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub?.[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
@@ -1848,7 +1853,7 @@ function App() {
         const panel = typeof panels[selected] === 'function'
           ? panels[selected]()
           : '<div class="empty">Konten komunitas belum tersedia.</div>'
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><h1>Komunitas</h1></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><button type="button" class="community-create-button" onclick="openCommunityCreateMenu()" aria-label="Buat postingan atau story">+</button><h1>Komunitas</h1><span class="community-header-spacer" aria-hidden="true"></span></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -2962,7 +2967,6 @@ function App() {
           ? `<img src="${socialEscape(ownStoryPhoto)}" alt="">`
           : socialEscape(initials(state.name))
         const ownStoryEntry = `<div class="story-entry story-entry-own"><button type="button" class="story-entry-avatar-button" onclick="${ownStory ? `storyOpen('${socialEscape(ownStory.__rowId)}')` : 'newStory()'}" aria-label="${ownStory ? 'Lihat story Anda' : 'Buat story'}"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button><span class="story-label">Cerita Anda</span></div>`
-        const activeCategory = state.ffc || 'Semua'
         const posts = (Array.isArray(state.fp) ? state.fp : [])
           .map((value, index) => ({ value, index }))
           .filter(({ value }) => value && typeof value === 'object')
@@ -2971,10 +2975,6 @@ function App() {
               ? { a: value[0], txt: value[1], l: value[2], k: value[3], cm: [] }
               : value
             return { post, index }
-          })
-          .filter(({ post }) => {
-            const category = post.cat === 'Cerita' || !post.cat ? 'Diskusi' : post.cat
-            return activeCategory === 'Semua' || category === activeCategory
           })
         const activeCat = state.cats?.[state.cur]
         const catLabel = activeCat?.n && activeCat.n !== '-'
@@ -3014,9 +3014,7 @@ function App() {
             <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${formatFeedPostTime(post.t ?? Date.now())}</time></div>
           </article>`
         }).join('')
-        const composer = `<button type="button" class="card feed-composer" onclick="newPost()"><span class="feed-composer-avatar">${socialEscape(initials(state.name))}</span><span class="feed-composer-prompt">Tulis postingan baru...</span><span class="feed-composer-camera" aria-hidden="true">${I('cam',20)}</span></button>`
-        const filters = `<div class="feed-category-filters">${chips('ffc', ['Semua', 'Diskusi', 'Tips', 'Tanya'])}</div>`
-        return `<section class="community-stories" aria-label="Story"><div class="story-rail">${ownStoryEntry}${storyEntries}</div></section>${composer}${filters}${postMarkup || '<div class="empty">Belum ada postingan di kategori ini.</div>'}`
+        return `<section class="community-stories" aria-label="Story"><div class="story-rail">${ownStoryEntry}${storyEntries}</div></section>${postMarkup || '<div class="empty">Belum ada postingan.</div>'}`
       }
       window.toggleFeedCaption = (index) => {
         if (expandedFeedCaptions.has(index)) expandedFeedCaptions.delete(index)
@@ -3116,19 +3114,159 @@ function App() {
           .join('')
           .toUpperCase()
 
+      let communityCameraStream = null
+      let communityCameraRequest = 0
+      const stopCommunityCamera = () => {
+        communityCameraRequest += 1
+        communityCameraStream?.getTracks().forEach((track) => track.stop())
+        communityCameraStream = null
+        const video = document.querySelector('#community-camera-video')
+        if (video) {
+          video.pause()
+          video.srcObject = null
+        }
+        const shell = document.querySelector('#community-camera-shell')
+        if (shell) shell.hidden = true
+      }
+      const originalCloseModal = window.cl_
+      window.cl_ = (...args) => {
+        stopCommunityCamera()
+        return originalCloseModal?.(...args)
+      }
+      window.startCommunityCamera = async (facingMode = 'environment') => {
+        const video = document.querySelector('#community-camera-video')
+        const shell = document.querySelector('#community-camera-shell')
+        if (!video || !shell) return
+        stopCommunityCamera()
+        const requestId = communityCameraRequest
+        const fallbackInput = document.querySelector('#community-camera-fallback')
+        shell.hidden = false
+        if (!navigator.mediaDevices?.getUserMedia) {
+          shell.hidden = true
+          fallbackInput?.click()
+          return
+        }
+        try {
+          let stream
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode },
+              audio: false,
+            })
+          } catch {
+            if (requestId !== communityCameraRequest) return
+            stream = await navigator.mediaDevices.getUserMedia({ video: true })
+          }
+          if (requestId !== communityCameraRequest) {
+            stream.getTracks().forEach((track) => track.stop())
+            return
+          }
+          communityCameraStream = stream
+          video.srcObject = stream
+          await video.play()
+          let videoInputs = []
+          if (navigator.mediaDevices.enumerateDevices) {
+            try {
+              videoInputs = (await navigator.mediaDevices.enumerateDevices())
+                .filter((device) => device.kind === 'videoinput')
+            } catch {
+              videoInputs = []
+            }
+          }
+          const switchButton = document.querySelector('#community-camera-switch')
+          if (switchButton) switchButton.hidden = videoInputs.length < 2
+        } catch {
+          if (requestId !== communityCameraRequest) return
+          stopCommunityCamera()
+          window.toast('Kamera tidak dapat dibuka. Coba pilih foto melalui kamera atau galeri.')
+          fallbackInput?.click()
+        }
+      }
+      window.switchCommunityCamera = () => {
+        const currentFacing = document.querySelector('#community-camera-switch')?.dataset.facing
+          || 'environment'
+        const nextFacing = currentFacing === 'environment' ? 'user' : 'environment'
+        const switchButton = document.querySelector('#community-camera-switch')
+        if (switchButton) switchButton.dataset.facing = nextFacing
+        window.startCommunityCamera(nextFacing)
+      }
+      window.captureCommunityCamera = () => {
+        const video = document.querySelector('#community-camera-video')
+        if (!video?.videoWidth || !video.videoHeight) {
+          window.toast('Kamera belum siap. Tunggu pratinjau muncul lalu coba lagi.')
+          return
+        }
+        const size = 480
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const context = canvas.getContext('2d')
+        if (!context) {
+          window.toast('Foto tidak dapat diproses di perangkat ini.')
+          return
+        }
+        const cropSize = Math.min(video.videoWidth, video.videoHeight)
+        context.drawImage(
+          video,
+          (video.videoWidth - cropSize) / 2,
+          (video.videoHeight - cropSize) / 2,
+          cropSize,
+          cropSize,
+          0,
+          0,
+          size,
+          size,
+        )
+        const photo = canvas.toDataURL('image/jpeg', 0.85)
+        stopCommunityCamera()
+        window.setCommunityPhoto(photo, document.querySelector('#community-camera-fallback')?.dataset.target)
+      }
+      window.communityCameraFallback = (input, target) => {
+        if (!input.files?.[0]) return
+        if (target === 'story') window.storyPhoto(input)
+        else window.npPhotos(input)
+      }
+      window.setCommunityPhoto = (photo, target) => {
+        if (target === 'story') {
+          window.__kkStoryPhoto = photo
+          const preview = document.querySelector('#story-preview')
+          if (preview) {
+            preview.innerHTML =
+              `<img src="${socialEscape(photo)}" alt="Pratinjau Story" class="community-photo-preview">`
+          }
+          return
+        }
+        const photos = window.NP?.photos ?? (window.NP = { photos: [], cat: 'Diskusi' }).photos
+        if (photos.length >= 5) {
+          window.toast('Maksimal 5 foto per postingan.')
+          return
+        }
+        photos.push(photo)
+        window.renderNpPreviews?.()
+      }
+
       window.closeSocialScreen = () => {
         window.clearInterval(dmPollTimer)
         dmPollTimer = undefined
         closeStoryTimer()
+        stopCommunityCamera()
         socialRoot.hidden = true
         socialRoot.replaceChildren()
+      }
+
+      window.newPost = () => {
+        if (!activeUser) return
+        window.NP = { photos: [], cat: 'Diskusi' }
+        window.open_(
+          `<section class="community-compose"><h2>Postingan Baru</h2><div class="seg community-compose-categories">${['Diskusi', 'Tips', 'Tanya'].map((category, index) => `<button type="button" class="chip ${index === 0 ? 'on' : ''}" onclick="NP.cat='${category}';this.parentNode.querySelectorAll('.chip').forEach(item=>item.classList.remove('on'));this.classList.add('on')">${category}</button>`).join('')}</div><textarea id="pt" rows="4" placeholder="Tulis postingan atau tips…"></textarea><div id="npp"></div><div class="community-media-actions"><button type="button" class="btn o s" onclick="startCommunityCamera('environment')">Ambil Foto (Kamera)</button><label class="btn o s community-gallery-picker">Pilih dari Galeri / Dokumen<input type="file" accept="image/*" multiple onchange="npPhotos(this)"></label></div><div class="community-camera-shell" id="community-camera-shell" hidden><video id="community-camera-video" autoplay muted playsinline></video><div class="community-camera-controls"><button type="button" class="community-camera-switch" id="community-camera-switch" data-facing="environment" hidden onclick="switchCommunityCamera()">Ganti kamera</button><button type="button" class="community-camera-shutter" onclick="captureCommunityCamera()" aria-label="Jepret Foto"></button><button type="button" class="community-camera-cancel" onclick="cl_()">Tutup</button></div></div><input id="community-camera-fallback" data-target="post" type="file" accept="image/*" capture="environment" hidden onchange="communityCameraFallback(this,'post')"><button type="button" class="btn w" id="np-post-btn" onclick="postIt()">Bagikan / Posting</button></section>`,
+        )
       }
 
       window.newStory = () => {
         if (!activeUser) return
         window.__kkStoryPhoto = null
         window.open_(
-          `<h2 style="margin-bottom:12px">Buat Story</h2><div class="up"><div class="upv" id="story-preview"><div class="nop">Pilih foto</div></div><div style="flex:1"><label class="btn o s" style="margin:0;cursor:pointer">Pilih foto<input type="file" accept="image/*" capture="environment" style="display:none" onchange="storyPhoto(this)"></label><div class="m" style="font-size:12px;margin-top:8px">Ambil foto atau pilih dari galeri</div></div></div><label>Caption singkat</label><textarea id="story-caption" rows="2" maxlength="140" placeholder="Tambahkan cerita…"></textarea><button class="btn w" onclick="storyCreate()">Bagikan Story</button>`,
+          `<section class="community-compose"><h2>Story Baru</h2><div class="up"><div class="upv" id="story-preview"><div class="nop">Pilih foto</div></div></div><div class="community-media-actions"><button type="button" class="btn o s" onclick="startCommunityCamera('environment')">Ambil Foto (Kamera)</button><label class="btn o s community-gallery-picker">Pilih dari Galeri / Dokumen<input type="file" accept="image/*" onchange="storyPhoto(this)"></label></div><div class="community-camera-shell" id="community-camera-shell" hidden><video id="community-camera-video" autoplay muted playsinline></video><div class="community-camera-controls"><button type="button" class="community-camera-switch" id="community-camera-switch" data-facing="environment" hidden onclick="switchCommunityCamera()">Ganti kamera</button><button type="button" class="community-camera-shutter" onclick="captureCommunityCamera()" aria-label="Jepret Foto"></button><button type="button" class="community-camera-cancel" onclick="cl_()">Tutup</button></div></div><input id="community-camera-fallback" data-target="story" type="file" accept="image/*" capture="environment" hidden onchange="communityCameraFallback(this,'story')"><label for="story-caption">Caption singkat</label><textarea id="story-caption" rows="2" maxlength="140" placeholder="Tambahkan cerita…"></textarea><button type="button" class="btn w" onclick="storyCreate()">Bagikan Story</button></section>`,
         )
       }
       window.storyPhoto = (input) =>

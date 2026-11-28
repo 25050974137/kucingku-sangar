@@ -4642,3 +4642,217 @@ body.native-app #ph {
   }
 }
 
+#prototype-root .community-header.page-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 12px 14px 8px;
+}
+
+#prototype-root .community-header h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+#prototype-root .community-create-button,
+#prototype-root .community-header-spacer {
+  display: grid;
+  width: 44px;
+  height: 32px;
+  place-items: center;
+}
+
+#prototype-root .community-create-button {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0f172a;
+  font: inherit;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#prototype-root .community-create-button:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+#prototype-root .community-tabs {
+  margin-top: 0;
+}
+
+#prototype-root .community-panel .community-stories {
+  margin: 0;
+}
+
+#prototype-root .community-panel .card.post-card {
+  width: 100%;
+}
+
+#prototype-root .community-create-menu,
+#prototype-root .community-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#prototype-root .community-create-menu h2,
+#prototype-root .community-compose h2 {
+  margin: 0 0 2px;
+  color: #0f172a;
+  font-size: 19px;
+}
+
+#prototype-root .community-create-menu > button {
+  min-height: 48px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  padding: 10px 14px;
+  color: #172033;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+#prototype-root .community-create-menu > button.community-create-cancel {
+  justify-content: center;
+  background: #f8fafc;
+  color: #64748b;
+  text-align: center;
+}
+
+#prototype-root .community-compose .community-compose-categories {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+
+#prototype-root .community-compose .community-compose-categories .chip {
+  flex: 0 0 auto;
+}
+
+#prototype-root .community-compose textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  resize: vertical;
+}
+
+#prototype-root .community-media-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#prototype-root .community-media-actions > .btn,
+#prototype-root .community-gallery-picker {
+  display: inline-flex;
+  min-height: 44px;
+  flex: 1 1 180px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+#prototype-root .community-gallery-picker {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+#prototype-root .community-gallery-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+#prototype-root .community-camera-shell:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#prototype-root .community-camera-shell video {
+  display: block;
+  width: 100%;
+  max-height: 45vh;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  background: #0f172a;
+  object-fit: cover;
+}
+
+#prototype-root .community-camera-controls {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#prototype-root .community-camera-controls button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f5f9;
+  padding: 8px 12px;
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#prototype-root .community-camera-controls .community-camera-shutter {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  border: 4px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 2px #2563eb;
+  padding: 0;
+}
+
+#prototype-root .community-photo-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  object-fit: cover;
+}
+
+#prototype-root #story-preview.upv {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+@media (max-width: 380px) {
+  #prototype-root .community-media-actions > .btn,
+  #prototype-root .community-gallery-picker {
+    flex-basis: 100%;
+  }
+}
+
