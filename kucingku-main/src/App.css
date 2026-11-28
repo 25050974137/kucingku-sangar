@@ -4219,12 +4219,12 @@ body.native-app #ph {
 }
 
 #prototype-root .community-panel .post-author-name {
-  max-width: 60%;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   color: #0f172a;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4428,15 +4428,17 @@ body.native-app #ph {
 }
 
 #prototype-root .community-panel .post-caption {
+  display: block;
   margin: 4px 0 0;
   padding: 0 14px;
-  color: #1e293b;
-  font-size: 13px;
+  color: #0f172a;
+  font-size: 13.5px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  text-align: left;
 }
 
-#prototype-root .community-panel .post-caption b {
+#prototype-root .community-panel .post-caption strong {
   margin-right: 4px;
   color: #0f172a;
   font-weight: 700;

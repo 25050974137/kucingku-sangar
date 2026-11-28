@@ -2976,28 +2976,22 @@ function App() {
               : value
             return { post, index }
           })
-        const activeCat = state.cats?.[state.cur]
-        const catLabel = activeCat?.n && activeCat.n !== '-'
-          ? `${activeCat.n}${activeCat.r && activeCat.r !== '-' ? ` • ${activeCat.r}` : ''}`
-          : ''
         const postMarkup = posts.map(({ post, index }) => {
           const photos = Array.isArray(post.photos) && post.photos.length
             ? post.photos
             : post.photo
               ? [post.photo]
               : []
-          const category = post.cat === 'Cerita' || !post.cat ? 'Diskusi' : post.cat
-          const categoryClass = category === 'Tips' ? 'tips' : category === 'Tanya' ? 'tanya' : 'diskusi'
           const avatar = post.me && state.pph
             ? `<img class="feed-post-avatar-photo" src="${socialEscape(state.pph)}" alt="">`
             : `<span class="feed-post-avatar-initial">${socialEscape(initials(post.a))}</span>`
           const media = photos.length
-            ? `<div class="post-media-container" ondblclick="feedDoubleTapLike(${index})">${photos.length > 1 ? `<span class="gallery-badge" id="gbadge-${index}">${1}/${photos.length}</span>` : ''}${photos.length > 1 ? `<div class="post-gallery" onscroll="window.handleGalleryScroll(this,${index})">${photos.map((photo, photoIndex) => `<img class="pimg-slide" src="${socialEscape(photo)}" alt="Foto ${photoIndex + 1} dari ${photos.length}" loading="lazy">`).join('')}</div>` : `<img class="pimg" src="${socialEscape(photos[0])}" alt="Foto postingan dari ${socialEscape(post.a || 'Pengguna')}" loading="lazy">`}${catLabel ? `<span class="media-tag-badge">${socialEscape(catLabel)}</span>` : ''}</div>`
+            ? `<div class="post-media-container" ondblclick="feedDoubleTapLike(${index})">${photos.length > 1 ? `<span class="gallery-badge" id="gbadge-${index}">${1}/${photos.length}</span>` : ''}${photos.length > 1 ? `<div class="post-gallery" onscroll="window.handleGalleryScroll(this,${index})">${photos.map((photo, photoIndex) => `<img class="pimg-slide" src="${socialEscape(photo)}" alt="Foto ${photoIndex + 1} dari ${photos.length}" loading="lazy">`).join('')}</div>` : `<img class="pimg" src="${socialEscape(photos[0])}" alt="Foto postingan dari ${socialEscape(post.a || 'Pengguna')}" loading="lazy">`}</div>`
             : ''
           const caption = String(post.txt ?? '')
           const expanded = expandedFeedCaptions.has(index)
           const captionMarkup = caption
-            ? `<div class="post-caption"><b>${socialEscape(post.a || 'Pengguna')}</b> <span class="post-caption-text ${expanded ? 'is-expanded' : ''}">${socialEscape(caption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</div>`
+            ? `<p class="post-caption"><strong>${socialEscape(post.a || 'Pengguna')}</strong> <span class="post-caption-text ${expanded ? 'is-expanded' : ''}">${socialEscape(caption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</p>`
             : ''
           const comments = Array.isArray(post.cm) ? post.cm : []
           const latestComment = comments[comments.length - 1]
@@ -3006,7 +3000,7 @@ function App() {
             : ''
           const postId = post.__rowId ?? post.id ?? index
           return `<article class="card post-card" id="feed-post-${socialEscape(postId)}">
-            <header class="post-header"><span class="feed-post-avatar">${avatar}</span><div class="post-author-info"><div class="post-author-line"><h3 class="post-author-name">${socialEscape(post.a || 'Pengguna')}</h3><span class="tag-pill tag-pill--${categoryClass}">${socialEscape(category)}</span></div></div><button type="button" class="post-menu-button" aria-label="Opsi postingan" title="Opsi postingan" onclick="openFeedPostMenu(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg></button></header>
+            <header class="post-header"><span class="feed-post-avatar">${avatar}</span><div class="post-author-info"><div class="post-author-line"><h3 class="post-author-name">${socialEscape(post.a || 'Pengguna')}</h3></div></div><button type="button" class="post-menu-button" aria-label="Opsi postingan" title="Opsi postingan" onclick="openFeedPostMenu(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg></button></header>
             ${media}
             <div class="post-action-bar"><div class="post-action-group"><button type="button" class="post-action-btn ${post.k ? 'liked' : ''}" aria-label="${post.k ? 'Batal suka' : 'Suka'}" title="${post.k ? 'Batal suka' : 'Suka'}" onclick="fLike(${index})">${I('heart',24,post.k)}</button><button type="button" class="post-action-btn" aria-label="Lihat komentar" title="Komentar" onclick="openFeedComments(${index})">${I('msg',24)}</button><button type="button" class="post-action-btn" aria-label="Bagikan postingan" title="Bagikan" onclick="fShare(${index})">${I('send',24)}</button></div><button type="button" class="post-action-btn bookmark-btn ${post.saved ? 'saved' : ''}" aria-label="${post.saved ? 'Hapus dari simpanan' : 'Simpan postingan'}" title="${post.saved ? 'Hapus dari simpanan' : 'Simpan'}" onclick="fSavePost(${index})">${I('bookmark',24,post.saved)}</button></div>
             ${post.l > 0 ? `<div class="liked-by-line">${post.l === 1 ? '1 suka' : `Disukai oleh <b>Iqbal</b> dan <b>${post.l - 1} lainnya</b>`}</div>` : ''}
