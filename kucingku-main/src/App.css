@@ -4438,24 +4438,14 @@ body.native-app #ph {
   text-align: left;
 }
 
+#prototype-root .community-panel .post-caption-container {
+  padding: 0 14px;
+}
+
 #prototype-root .community-panel .post-caption strong {
   margin-right: 4px;
   color: #0f172a;
   font-weight: 700;
-}
-
-#prototype-root .post-caption-text {
-  display: -webkit-inline-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: pre-wrap;
-}
-
-#prototype-root .post-caption-text.is-expanded {
-  display: inline;
-  overflow: visible;
-  -webkit-line-clamp: unset;
 }
 
 #prototype-root .feed-caption-toggle {
@@ -4480,21 +4470,6 @@ body.native-app #ph {
   color: #94a3b8;
   font-size: 12px;
   text-align: left;
-}
-
-#prototype-root .feed-latest-comment {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #334155;
-  font-size: 12px;
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-
-#prototype-root .feed-latest-comment b {
-  margin-right: 4px;
-  color: #0f172a;
 }
 
 #prototype-root .community-panel .feed-post-time {
@@ -4542,24 +4517,9 @@ body.native-app #ph {
   display: flex;
   max-height: min(45vh, 360px);
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
   overflow-y: auto;
   padding: 4px 0;
-}
-
-#prototype-root .feed-comment-sheet-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: #334155;
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-#prototype-root .feed-comment-sheet-item b {
-  flex: 0 0 auto;
-  color: #0f172a;
 }
 
 #prototype-root .feed-comments-empty {
@@ -4642,6 +4602,35 @@ body.native-app #ph {
   #prototype-root .community-panel .post-action-group {
     gap: 11px;
   }
+}
+
+.ig-caption-row {
+  display: block !important;
+  text-align: left !important;
+  font-size: 13.5px !important;
+  line-height: 1.45 !important;
+  color: #0f172a !important;
+  margin: 4px 0 !important;
+  padding: 0 !important;
+  word-break: break-word;
+}
+
+.ig-caption-author {
+  display: inline !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  margin: 0 4px 0 0 !important;
+  padding: 0 !important;
+  vertical-align: baseline !important;
+}
+
+.ig-caption-text {
+  display: inline !important;
+  font-weight: 400 !important;
+  color: #1e293b !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  vertical-align: baseline !important;
 }
 
 #prototype-root .community-header.page-header {

@@ -2951,7 +2951,7 @@ function App() {
         const commentRows = comments.map((comment) => {
           const authorName = Array.isArray(comment) ? comment[0] : comment.authorName
           const text = Array.isArray(comment) ? comment[1] : comment.text
-          return `<div class="feed-comment-sheet-item"><b>${socialEscape(authorName || 'Pengguna')}</b><span>${socialEscape(text || '')}</span></div>`
+          return `<p class="feed-comment-sheet-item ig-caption-row"><strong class="ig-caption-author">${socialEscape(authorName || 'Pengguna')}</strong> <span class="ig-caption-text">${socialEscape(text || '')}</span></p>`
         }).join('')
         return `<section class="feed-comments-sheet"><header><h2>Komentar</h2><button type="button" class="feed-sheet-close" aria-label="Tutup komentar" onclick="cl_()">×</button></header><div class="feed-comments-sheet-list">${commentRows || '<p class="feed-comments-empty">Belum ada komentar. Jadilah yang pertama berkomentar.</p>'}</div><form class="feed-comment-compose" onsubmit="event.preventDefault();feedCommentSubmit(${index})"><input id="feed-comment-input" maxlength="500" placeholder="Tambahkan komentar..." aria-label="Tulis komentar" required><button type="submit" aria-label="Kirim komentar">${I('arrowRight',18)}</button></form></section>`
       }
@@ -2990,13 +2990,16 @@ function App() {
             : ''
           const caption = String(post.txt ?? '')
           const expanded = expandedFeedCaptions.has(index)
+          const visibleCaption = expanded || caption.length <= 120
+            ? caption
+            : `${caption.slice(0, 120).trimEnd()}…`
           const captionMarkup = caption
-            ? `<p class="post-caption"><strong>${socialEscape(post.a || 'Pengguna')}</strong> <span class="post-caption-text ${expanded ? 'is-expanded' : ''}">${socialEscape(caption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</p>`
+            ? `<div class="post-caption-container"><p class="post-caption ig-caption-row"><strong class="ig-caption-author">${socialEscape(post.a || 'Pengguna')}</strong> <span class="ig-caption-text">${socialEscape(visibleCaption)}</span>${caption.length > 120 ? `<button type="button" class="feed-caption-toggle" onclick="toggleFeedCaption(${index})">${expanded ? 'lebih sedikit' : 'selengkapnya'}</button>` : ''}</p></div>`
             : ''
           const comments = Array.isArray(post.cm) ? post.cm : []
           const latestComment = comments[comments.length - 1]
           const latestCommentMarkup = latestComment
-            ? `<div class="feed-latest-comment"><b>${socialEscape(Array.isArray(latestComment) ? latestComment[0] : latestComment.authorName || 'Pengguna')}</b> ${socialEscape(Array.isArray(latestComment) ? latestComment[1] : latestComment.text || '')}</div>`
+            ? `<p class="feed-latest-comment ig-caption-row"><strong class="ig-caption-author">${socialEscape(Array.isArray(latestComment) ? latestComment[0] : latestComment.authorName || 'Pengguna')}</strong> <span class="ig-caption-text">${socialEscape(Array.isArray(latestComment) ? latestComment[1] : latestComment.text || '')}</span></p>`
             : ''
           const postId = post.__rowId ?? post.id ?? index
           return `<article class="card post-card" id="feed-post-${socialEscape(postId)}">
