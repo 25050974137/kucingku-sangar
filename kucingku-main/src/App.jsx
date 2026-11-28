@@ -1835,11 +1835,6 @@ function App() {
         state.sub[1] = index
         window.R()
       }
-      window.openCommunityCreateMenu = () => {
-        window.open_(
-          `<section class="community-create-menu"><h2>Buat sesuatu</h2><button type="button" onclick="newPost()">Postingan Baru</button><button type="button" onclick="newStory()">Story Baru</button><button type="button" class="community-create-cancel" onclick="cl_()">Batal</button></section>`,
-        )
-      }
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub?.[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
@@ -1853,7 +1848,7 @@ function App() {
         const panel = typeof panels[selected] === 'function'
           ? panels[selected]()
           : '<div class="empty">Konten komunitas belum tersedia.</div>'
-        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><button type="button" class="community-create-button" onclick="openCommunityCreateMenu()" aria-label="Buat postingan atau story">+</button><h1>Komunitas</h1><span class="community-header-spacer" aria-hidden="true"></span></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
+        return `<main class="community-screen app-page" aria-label="Komunitas"><header class="community-header page-header"><span class="community-header-spacer" aria-hidden="true"></span><h1>Komunitas</h1><span class="community-header-spacer" aria-hidden="true"></span></header><div class="seg community-tabs" role="tablist" aria-label="Bagian komunitas">${tabs}</div><div class="community-panel" role="tabpanel">${panel}</div></main>`
       }
       const originalMapView = window.mapv
       window.mapv = () => {
@@ -2966,7 +2961,7 @@ function App() {
         const ownStoryAvatar = ownStoryPhoto
           ? `<img src="${socialEscape(ownStoryPhoto)}" alt="">`
           : socialEscape(initials(state.name))
-        const ownStoryEntry = `<div class="story-entry story-entry-own"><button type="button" class="story-entry-avatar-button" onclick="${ownStory ? `storyOpen('${socialEscape(ownStory.__rowId)}')` : 'newStory()'}" aria-label="${ownStory ? 'Lihat story Anda' : 'Buat story'}"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button><span class="story-label">Cerita Anda</span></div>`
+        const ownStoryEntry = `<div class="story-entry story-entry-own"><button type="button" class="story-entry-avatar-button" onclick="newStory()" aria-label="Buat story"><span class="story-ring story-ring--own"><span class="story-avatar">${ownStoryAvatar}</span></span></button><button type="button" class="story-add-badge" onclick="newStory()" aria-label="Buat story">+</button><span class="story-label">Cerita Anda</span></div>`
         const posts = (Array.isArray(state.fp) ? state.fp : [])
           .map((value, index) => ({ value, index }))
           .filter(({ value }) => value && typeof value === 'object')
@@ -3011,7 +3006,7 @@ function App() {
             <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${formatFeedPostTime(post.t ?? Date.now())}</time></div>
           </article>`
         }).join('')
-        return `<section class="community-stories" aria-label="Story"><div class="story-rail">${ownStoryEntry}${storyEntries}</div></section>${postMarkup || '<div class="empty">Belum ada postingan.</div>'}`
+        return `<section class="community-stories" aria-label="Story"><div class="story-rail">${ownStoryEntry}${storyEntries}</div></section><div class="feed-create-post-row"><button type="button" class="feed-create-post" onclick="newPost()" aria-label="Buat postingan baru"><span aria-hidden="true">+</span> Posting</button></div>${postMarkup || '<div class="empty">Belum ada postingan.</div>'}`
       }
       window.toggleFeedCaption = (index) => {
         if (expandedFeedCaptions.has(index)) expandedFeedCaptions.delete(index)
@@ -3642,7 +3637,7 @@ function App() {
         const emptyState = hasAdoptionRecords
           ? '<div class="adoption-no-results">Tidak ada iklan adopsi yang cocok dengan pencarian atau filter ini.</div>'
           : `<div class="adoption-empty-card"><span class="adoption-empty-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 41S6 30 6 17a10 10 0 0 1 18-6 10 10 0 0 1 18 6c0 13-18 24-18 24Z"></path><path d="M15 22c1.5-2 3.5-2 5 0m8 0c1.5-2 3.5-2 5 0M18 29c3 3 9 3 12 0"></path></svg></span><h2>Belum Ada Kucing Siap Adopsi</h2><p>Pasang iklan untuk membantu kucing menemukan rumah penuh kasih.</p><button type="button" class="btn adoption-empty-cta" onclick="addAd()">+ Pasang Iklan Pertama</button></div>`
-        return `<section class="adoption-tab" aria-label="Adopsi kucing"><div class="adoption-top-row"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Iklan</button></div><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>${emptyState}</div></section>`
+        return `<section class="adoption-tab" aria-label="Adopsi kucing"><div class="adoption-top-row"><label class="adoption-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input type="search" value="${escapeHtml(query)}" placeholder="Cari ras, lokasi, atau nama kucing..." aria-label="Cari ras, lokasi, atau nama kucing" oninput="adoptionSearchChanged(this)"></label><button type="button" class="btn adoption-add-button" onclick="addAd()"><span aria-hidden="true">+</span> Iklan Adopsi</button></div><div class="adoption-category-filters" role="group" aria-label="Filter kategori">${chips}</div><div class="adoption-list" id="adoption-list">${adoptions}</div><div class="adoption-empty" id="adoption-search-empty" ${visibleCount ? 'hidden' : ''}>${emptyState}</div></section>`
       }
 
       const interactionWrites = new Set()
