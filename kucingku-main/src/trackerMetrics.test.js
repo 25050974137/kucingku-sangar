@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { distanceMeters, summarizeTrackerMovement } from './trackerMetrics.js'
+
+test('uses GPS speed and heading in meters per second', () => {
+  const result = summarizeTrackerMovement({ speed: 1.4, heading: 90 }, null)
+
+  assert.equal(result.speedMetersPerSecond, 1.4)
+  assert.equal(result.direction, 'Timur (90°)')
+  assert.equal(result.activity, 'Berjalan')
+  assert.equal(result.speedEstimated, false)
+})
+
+test('estimates speed and direction from recent locations when sensor speed is missing', () => {
+  const result = summarizeTrackerMovement(
+    {
+      latitude: 0.00018,
+      longitude: 0,
+      accuracy: 3,
+      created_at: '2026-11-29T00:00:10Z',
+    },
+    {
+      latitude: 0,
+      longitude: 0,
+      accuracy: 3,
+      created_at: '2026-11-29T00:00:00Z',
+    },
+  )
+
+  assert.ok(Math.abs(result.speedMetersPerSecond - 2) < 0.1)
+  assert.equal(result.direction, 'Utara (0°)')
+  assert.equal(result.speedEstimated, true)
+  assert.equal(result.activity, 'Berlari')
+})
+
+test('does not estimate movement within GPS accuracy', () => {
+  const result = summarizeTrackerMovement(
+    {
+      latitude: 0.00001,
+      longitude: 0,
+      accuracy: 10,
+      created_at: '2026-11-29T00:00:10Z',
+    },
+    {
+      latitude: 0,
+      longitude: 0,
+      accuracy: 10,
+      created_at: '2026-11-29T00:00:00Z',
+    },
+  )
+
+  assert.equal(result.speedMetersPerSecond, null)
+  assert.equal(result.direction, null)
+  assert.equal(result.movementUncertain, true)
+  assert.equal(result.uncertaintyMeters, 10)
+})
+
+test('does not estimate from missing or stale location samples', () => {
+  assert.equal(summarizeTrackerMovement(null, null).speedMetersPerSecond, null)
+  assert.equal(
+    summarizeTrackerMovement(
+      { latitude: 0.001, longitude: 0, created_at: '2026-11-29T00:02:00Z' },
+      { latitude: 0, longitude: 0, created_at: '2026-11-29T00:00:00Z' },
+    ).speedMetersPerSecond,
+    null,
+  )
+})
+
+test('calculates haversine distance in meters', () => {
+  assert.ok(
+    Math.abs(distanceMeters({ latitude: 0, longitude: 0 }, { latitude: 0.001, longitude: 0 }) - 111.2) < 0.5,
+  )
+})

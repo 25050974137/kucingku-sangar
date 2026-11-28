@@ -521,6 +521,41 @@
   font-size: 10px;
 }
 
+.tracker-motion-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.tracker-motion-details > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--c, #f3f6fb);
+  padding: 10px 12px;
+}
+
+.tracker-motion-details span {
+  color: var(--m, #5a6b8c);
+  font-size: 10px;
+}
+
+.tracker-motion-details b {
+  overflow-wrap: anywhere;
+  color: var(--t, #14213d);
+  font-size: 12px;
+}
+
+.tracker-motion-note {
+  margin: 8px 0 12px;
+  color: var(--m, #5a6b8c);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .tracker-map-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
