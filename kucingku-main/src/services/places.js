@@ -38,6 +38,40 @@ const FALLBACK_AREAS = [
   { name: 'Yogyakarta', latitude: -7.7956, longitude: 110.3695 },
 ]
 
+function createTimedSignal(signal, timeoutMs = 4000) {
+  const controller = new AbortController()
+  const timeoutSignal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : null
+  let fallbackTimer
+  const abortFromCaller = () => controller.abort(signal.reason)
+  const abortFromTimeout = () =>
+    controller.abort(
+      timeoutSignal?.reason ??
+        new DOMException('Pencarian tempat melewati batas waktu.', 'TimeoutError'),
+    )
+
+  if (signal?.aborted) abortFromCaller()
+  else signal?.addEventListener('abort', abortFromCaller, { once: true })
+
+  if (timeoutSignal) {
+    if (timeoutSignal.aborted) abortFromTimeout()
+    else timeoutSignal.addEventListener('abort', abortFromTimeout, { once: true })
+  } else {
+    fallbackTimer = setTimeout(abortFromTimeout, timeoutMs)
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(fallbackTimer)
+      signal?.removeEventListener('abort', abortFromCaller)
+      timeoutSignal?.removeEventListener('abort', abortFromTimeout)
+    },
+  }
+}
+
 function database() {
   if (!supabase) {
     throw new Error('Supabase belum dikonfigurasi untuk layanan Klinik.')
@@ -503,60 +537,75 @@ export async function reverseGeocodePlace(latitude, longitude, signal) {
   }
 }
 
-export async function searchNearbyPetPlaces({ lat, lon, queryText = '' }, signal) {
-  let location
-  const locationWarnings = []
-  const query = String(queryText ?? '').trim()
-  if (query) {
-    try {
-      location = await geocodePlace(query, signal, {
-        latitude: Number(lat),
-        longitude: Number(lon),
-      })
-    } catch (error) {
-      if (signal?.aborted) throw error
-      location = fallbackLocationForQuery(query, lat, lon)
-      if (!location) {
-        if (error instanceof Error) error.stage = 'geocode'
-        throw error
-      }
-      locationWarnings.push(
-        'Geocoding tidak tersedia; lokasi cadangan area digunakan. Periksa pin sebelum berangkat.',
-      )
-    }
-  } else {
-    const latitude = Number(lat)
-    const longitude = Number(lon)
-    if (!isIndonesiaCoordinate(latitude, longitude)) {
-      throw new Error('Titik pencarian harus berada di wilayah Indonesia.')
-    }
-    location = { latitude, longitude }
-    try {
-      location = { ...location, ...(await reverseGeocodePlace(latitude, longitude, signal)) }
-    } catch (error) {
-      if (signal?.aborted) throw error
-      console.warn('Nama area lokasi GPS tidak tersedia; pencarian memakai koordinat.', error)
-    }
-  }
-
+export async function searchNearbyPetPlaces(
+  { lat, lon, queryText = '' },
+  signal,
+  onLocation,
+) {
+  const timedRequest = createTimedSignal(signal)
+  const requestSignal = timedRequest.signal
   try {
-    const result = await fetchPetPlaces({
-      latitude: location.latitude,
-      longitude: location.longitude,
-      radiusKm: 10,
-      cityName: location.cityName || query,
-    }, signal)
-    return {
-      ...result,
-      location,
-      warnings: [...locationWarnings, ...(result.warnings ?? [])],
+    let location
+    const locationWarnings = []
+    const query = String(queryText ?? '').trim()
+    if (query) {
+      try {
+        location = await geocodePlace(query, requestSignal, {
+          latitude: Number(lat),
+          longitude: Number(lon),
+        })
+      } catch (error) {
+        if (requestSignal.aborted) throw error
+        location = fallbackLocationForQuery(query, lat, lon)
+        if (!location) {
+          if (error instanceof Error) error.stage = 'geocode'
+          throw error
+        }
+        locationWarnings.push(
+          'Geocoding tidak tersedia; lokasi cadangan area digunakan. Periksa pin sebelum berangkat.',
+        )
+      }
+    } else {
+      const latitude = Number(lat)
+      const longitude = Number(lon)
+      if (!isIndonesiaCoordinate(latitude, longitude)) {
+        throw new Error('Titik pencarian harus berada di wilayah Indonesia.')
+      }
+      location = { latitude, longitude }
+      try {
+        location = {
+          ...location,
+          ...(await reverseGeocodePlace(latitude, longitude, requestSignal)),
+        }
+      } catch (error) {
+        if (requestSignal.aborted) throw error
+        console.warn('Nama area lokasi GPS tidak tersedia; pencarian memakai koordinat.', error)
+      }
     }
-  } catch (error) {
-    if (error instanceof Error) {
-      error.location = location
-      error.stage = 'places'
+
+    onLocation?.(location)
+    if (requestSignal.aborted) throw requestSignal.reason
+    try {
+      const result = await fetchPetPlaces({
+        latitude: location.latitude,
+        longitude: location.longitude,
+        radiusKm: 10,
+        cityName: location.cityName || query,
+      }, requestSignal)
+      return {
+        ...result,
+        location,
+        warnings: [...locationWarnings, ...(result.warnings ?? [])],
+      }
+    } catch (error) {
+      if (error instanceof Error) {
+        error.location = location
+        error.stage = 'places'
+      }
+      throw error
     }
-    throw error
+  } finally {
+    timedRequest.cleanup()
   }
 }
 

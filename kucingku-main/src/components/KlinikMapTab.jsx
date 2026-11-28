@@ -4,6 +4,8 @@ import { LOCAL_PET_PLACES, searchNearbyPetPlaces } from '../services/places'
 
 const FALLBACK_LOCATION = { lat: -7.4722, lon: 112.4336, accuracy: null }
 const CATEGORIES = ['Semua', 'Klinik Hewan', 'Petshop', 'Grooming']
+const GPS_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+const noop = () => {}
 
 function distanceKm(first, second) {
   const radians = (degrees) => (degrees * Math.PI) / 180
@@ -96,12 +98,15 @@ function popupContent(place, onRoute) {
   return content
 }
 
-export default function KlinikMapTab() {
+export default function KlinikMapTab({ onPermissionChange = noop }) {
   const mapElementRef = useRef(null)
   const mapRef = useRef(null)
   const markerLayerRef = useRef(null)
   const routeLineRef = useRef(null)
   const requestRef = useRef(null)
+  const watchIdRef = useRef(null)
+  const fallbackTimerRef = useRef(null)
+  const gpsGenerationRef = useRef(0)
   const lastGpsSearchRef = useRef(null)
   const lastLoadedQueryRef = useRef('')
   const userLocationRef = useRef(FALLBACK_LOCATION)
@@ -113,9 +118,7 @@ export default function KlinikMapTab() {
   const [category, setCategory] = useState('Semua')
   const [sourceLabel, setSourceLabel] = useState('Memuat tempat')
   const [loading, setLoading] = useState(true)
-  const [locationWarning, setLocationWarning] = useState(() =>
-    navigator.geolocation ? '' : 'GPS browser tidak tersedia. Lokasi Mojokerto digunakan sementara.',
-  )
+  const [locationWarning, setLocationWarning] = useState('')
   const [searchError, setSearchError] = useState('')
   const [route, setRoute] = useState(null)
 
@@ -131,11 +134,50 @@ export default function KlinikMapTab() {
     lastLoadedQueryRef.current = queryText
     setLoading(true)
     setSearchError('')
+    setActiveCenter(center)
+    setPlaces(localPlacesFor(center))
+    setSourceLabel('Data lokal')
+
+    const timeoutSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(4000)
+        : null
+    let timeoutId
+    let timeoutHandler
     try {
-      const result = await searchNearbyPetPlaces(
+      const request = searchNearbyPetPlaces(
         { lat: center.lat, lon: center.lon, queryText },
         controller.signal,
+        (location) => {
+          if (controller.signal.aborted) return
+          const target = {
+            lat: Number(location.latitude),
+            lon: Number(location.longitude),
+            accuracy: center.accuracy ?? null,
+          }
+          if (!Number.isFinite(target.lat) || !Number.isFinite(target.lon)) return
+          setActiveCenter(target)
+          setPlaces(localPlacesFor(target))
+          setSourceLabel('Data lokal')
+        },
       )
+      const timeout = new Promise((resolve, reject) => {
+        const expire = () => {
+          const error =
+            timeoutSignal?.reason ??
+            new DOMException('Pencarian tempat melewati batas waktu.', 'TimeoutError')
+          controller.abort(error)
+          reject(error)
+        }
+        if (timeoutSignal) {
+          timeoutHandler = expire
+          if (timeoutSignal.aborted) expire()
+          else timeoutSignal.addEventListener('abort', expire, { once: true })
+        } else {
+          timeoutId = window.setTimeout(expire, 4000)
+        }
+      })
+      const result = await Promise.race([request, timeout])
       if (controller.signal.aborted) return
       const location = result.location
         ? {
@@ -163,12 +205,24 @@ export default function KlinikMapTab() {
           : 'Data cadangan lokal',
       )
     } catch (error) {
-      if (controller.signal.aborted || error?.name === 'AbortError') return
+      if (controller.signal.aborted && requestRef.current !== controller) return
+      if (error?.name === 'TimeoutError') {
+        setSourceLabel('Data lokal · sumber online melewati batas waktu')
+        return
+      }
+      if (controller.signal.aborted || error?.name === 'AbortError') {
+        setSourceLabel('Data lokal · sumber online dibatalkan')
+        return
+      }
       console.error('Pencarian tempat Klinik tidak dapat diselesaikan.', error)
       setSearchError('Tempat belum dapat dimuat. Periksa koneksi lalu coba lagi.')
       setPlaces(localPlacesFor(center))
       setSourceLabel('Data cadangan lokal')
     } finally {
+      window.clearTimeout(timeoutId)
+      if (timeoutSignal && timeoutHandler) {
+        timeoutSignal.removeEventListener('abort', timeoutHandler)
+      }
       if (requestRef.current === controller) {
         requestRef.current = null
         setLoading(false)
@@ -176,72 +230,108 @@ export default function KlinikMapTab() {
     }
   }, [])
 
-  useEffect(() => {
-    if (!navigator.geolocation) return undefined
+  const startGpsTracking = useCallback(() => {
+    const generation = gpsGenerationRef.current + 1
+    gpsGenerationRef.current = generation
+    window.clearTimeout(fallbackTimerRef.current)
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
 
-    let receivedFix = false
-    let fallbackTimer
-    let watchId
-    let watchStartError
+    let hasGpsFix = false
+    let fallbackApplied = false
+    let permissionReported = false
+    let active = true
+    const isCurrent = () => active && gpsGenerationRef.current === generation
+    const applyFallbackLocation = (message) => {
+      if (!isCurrent() || hasGpsFix) return
+      setLocationWarning(message)
+      if (fallbackApplied) return
+      fallbackApplied = true
+      window.clearTimeout(fallbackTimerRef.current)
+      userLocationRef.current = FALLBACK_LOCATION
+      setUserLocation(FALLBACK_LOCATION)
+      if (!searchTextRef.current.trim()) setActiveCenter(FALLBACK_LOCATION)
+      void loadPlaces(FALLBACK_LOCATION, searchTextRef.current.trim())
+    }
+    const receivePosition = (position) => {
+      if (!isCurrent()) return
+      const nextLocation = {
+        lat: position.coords.latitude,
+        lon: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+      }
+      if (!Number.isFinite(nextLocation.lat) || !Number.isFinite(nextLocation.lon)) return
+      hasGpsFix = true
+      window.clearTimeout(fallbackTimerRef.current)
+      userLocationRef.current = nextLocation
+      setUserLocation(nextLocation)
+      if (!searchTextRef.current.trim()) setActiveCenter(nextLocation)
+      setLocationWarning('')
+      if (!permissionReported) {
+        permissionReported = true
+        onPermissionChange(true)
+      }
+    }
+    const handlePositionError = (error) => {
+      if (!isCurrent()) return
+      if (error.code === 1) {
+        if (!permissionReported) {
+          permissionReported = true
+          onPermissionChange(false)
+        }
+        applyFallbackLocation('Izin GPS browser perlu diaktifkan. Lokasi Mojokerto digunakan sementara.')
+      } else if (!hasGpsFix && !fallbackApplied) {
+        applyFallbackLocation('GPS tidak merespons. Lokasi Mojokerto digunakan sementara.')
+      }
+    }
+
+    if (!navigator.geolocation) {
+      applyFallbackLocation('GPS browser tidak tersedia. Lokasi Mojokerto digunakan sementara.')
+      return () => {
+        active = false
+      }
+    }
+
+    fallbackTimerRef.current = window.setTimeout(() => {
+      applyFallbackLocation('GPS belum merespons. Lokasi Mojokerto digunakan sementara.')
+    }, 4000)
+
     try {
-      watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          receivedFix = true
-          window.clearTimeout(fallbackTimer)
-          const nextLocation = {
-            lat: position.coords.latitude,
-            lon: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          }
-          userLocationRef.current = nextLocation
-          setUserLocation(nextLocation)
-          if (!searchTextRef.current.trim()) setActiveCenter(nextLocation)
-          setLocationWarning('')
-        },
-        (error) => {
-          if (receivedFix) return
-          receivedFix = true
-          const warning =
-            error.code === 1
-              ? 'Izin GPS browser perlu diaktifkan. Lokasi Mojokerto digunakan sementara.'
-              : 'GPS tidak merespons. Lokasi Mojokerto digunakan sementara.'
-          setLocationWarning(warning)
-          if (!searchTextRef.current.trim()) setActiveCenter(FALLBACK_LOCATION)
-          setUserLocation(FALLBACK_LOCATION)
-          if (searchTextRef.current.trim()) {
-            void loadPlaces(FALLBACK_LOCATION, searchTextRef.current.trim())
-          }
-        },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 },
+      navigator.geolocation.getCurrentPosition(
+        receivePosition,
+        handlePositionError,
+        GPS_OPTIONS,
+      )
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        receivePosition,
+        handlePositionError,
+        GPS_OPTIONS,
       )
     } catch (error) {
-      receivedFix = true
       console.error('Pelacakan GPS Klinik tidak dapat dimulai.', error)
-      watchStartError = error
-    }
-    if (watchStartError) {
-      fallbackTimer = window.setTimeout(() => {
-        setLocationWarning('GPS browser tidak tersedia. Lokasi Mojokerto digunakan sementara.')
-      }, 0)
-    } else {
-      fallbackTimer = window.setTimeout(() => {
-        if (receivedFix) return
-        receivedFix = true
-        setLocationWarning('GPS belum merespons. Lokasi Mojokerto digunakan sementara.')
-        if (!searchTextRef.current.trim()) setActiveCenter(FALLBACK_LOCATION)
-        setUserLocation(FALLBACK_LOCATION)
-        if (searchTextRef.current.trim()) {
-          void loadPlaces(FALLBACK_LOCATION, searchTextRef.current.trim())
-        }
-      }, 4000)
+      applyFallbackLocation('GPS browser tidak tersedia. Lokasi Mojokerto digunakan sementara.')
     }
 
     return () => {
-      window.clearTimeout(fallbackTimer)
-      if (watchId !== undefined) navigator.geolocation.clearWatch(watchId)
+      active = false
+      window.clearTimeout(fallbackTimerRef.current)
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+        watchIdRef.current = null
+      }
+    }
+  }, [loadPlaces, onPermissionChange])
+
+  useEffect(() => {
+    const stopTracking = startGpsTracking()
+    return () => {
+      stopTracking?.()
+      gpsGenerationRef.current += 1
       requestRef.current?.abort()
     }
-  }, [loadPlaces])
+  }, [startGpsTracking])
 
   useEffect(() => {
     if (searchText.trim()) return
@@ -273,7 +363,7 @@ export default function KlinikMapTab() {
   useEffect(() => {
     const element = mapElementRef.current
     if (!element) return undefined
-    const map = L.map(element, { zoomControl: true, attributionControl: true })
+    const map = L.map(element, { zoomControl: false, attributionControl: true })
       .setView([FALLBACK_LOCATION.lat, FALLBACK_LOCATION.lon], 13)
     L.tileLayer(
       import.meta.env.VITE_MAP_TILE_URL ||
@@ -415,6 +505,7 @@ export default function KlinikMapTab() {
     setRoute(null)
     setActiveCenter(userLocation)
     mapRef.current?.flyTo([userLocation.lat, userLocation.lon], 15, { duration: 0.6 })
+    startGpsTracking()
   }
 
   return (

@@ -770,6 +770,24 @@ function App() {
 
     window.__kkLegacyReady = async () => {
       const state = window.__kkState
+      const persistLocationPermission = (enabled) => {
+        try {
+          window.localStorage.setItem('kk-location-permission', enabled ? '1' : '0')
+        } catch (error) {
+          console.error('Preferensi izin lokasi tidak dapat disimpan di perangkat.', error)
+        }
+      }
+      const updateClinicLocationPermission = (enabled) => {
+        const nextValue = enabled ? 1 : 0
+        const changed = Number(state.st?.[1]) !== nextValue
+        state.st ||= [0, 1]
+        state.st[1] = nextValue
+        persistLocationPermission(Boolean(nextValue))
+        if (changed) {
+          saveState(state)
+          if (isReady) window.R()
+        }
+      }
       window.__kkDistanceMeters = distanceMeters
       emptyLegacyData(state)
       state.replyTarget = null
@@ -814,7 +832,7 @@ function App() {
       let trackerAddressController
       let trackerAddressLastPoint
       let trackerAddressLastAt = 0
-      const locationOptions = { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      const locationOptions = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       const locationPermissionGuide =
         'Izin lokasi ditolak. Aktifkan akses lokasi KucingKu di pengaturan browser/perangkat, lalu nyalakan kembali toggle "Izin lokasi" di Profil.'
       const raiseTrackerAlert = (type, message) => {
@@ -1137,7 +1155,7 @@ function App() {
         if (error.code === 1) {
           state.gpsError = locationPermissionGuide
           locationPermissionDenied = true
-          state.st[1] = 0
+          updateClinicLocationPermission(false)
           stopTrackerNavigation(false)
           stopLocationWatch()
         } else {
@@ -2337,12 +2355,11 @@ function App() {
         const enabling = !state.st[1]
         if (enabling && !navigator.geolocation) {
           state.gpsError = 'Geolokasi tidak didukung perangkat atau browser ini.'
-          state.st[1] = 0
+          updateClinicLocationPermission(false)
           window.R()
           window.toast(state.gpsError)
           return
         }
-        state.st[1] = enabling ? 1 : 0
         locationPermissionDenied = false
         state.gpsError = ''
         if (!enabling) {
@@ -2351,7 +2368,21 @@ function App() {
           state.gpsPosition = null
           state.gpsDistance = 0
         }
-        window.R()
+        updateClinicLocationPermission(enabling)
+        if (enabling) {
+          try {
+            navigator.geolocation.getCurrentPosition(
+              updateLocation,
+              showLocationError,
+              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+            )
+          } catch (error) {
+            console.error('Permintaan lokasi perangkat tidak dapat dimulai.', error)
+            showLocationError({ code: 2 })
+          }
+        } else if (!isReady) {
+          window.R()
+        }
         window.toast(
           enabling
             ? 'Meminta izin lokasi perangkat…'
@@ -2419,7 +2450,9 @@ function App() {
             unmountClinicTab()
             clinicTabReactContainer = currentClinicTabRoot
             clinicTabReactRoot = createRoot(currentClinicTabRoot)
-            clinicTabReactRoot.render(<KlinikMapTab />)
+            clinicTabReactRoot.render(
+              <KlinikMapTab onPermissionChange={updateClinicLocationPermission} />,
+            )
           }
         } else {
           unmountClinicTab()
@@ -2655,6 +2688,7 @@ function App() {
         const savedSettings = loaded.preferences.settings
         legacyState.st = Array.isArray(savedSettings) ? [...savedSettings] : [0, 1]
         if (legacyState.st[1] === undefined) legacyState.st[1] = 1
+        persistLocationPermission(Boolean(legacyState.st[1]))
         legacyState.name =
           loaded.preferences.fullName ||
           user.user_metadata?.full_name ||
