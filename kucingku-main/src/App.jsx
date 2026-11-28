@@ -3225,23 +3225,6 @@ function App() {
         state.sub[1] = index
         window.R()
       }
-      window.openCommunityMapQuery = (query) => {
-        const location = String(query ?? '').trim()
-        if (!location) {
-          window.toast('Lokasi belum dicantumkan pada postingan ini.')
-          return
-        }
-        state.tab = 3
-        state.sub[1] = 2
-        state.clinicQuery = location
-        window.R()
-        window.setTimeout(() => {
-          const input = document.querySelector('#clinic-query')
-          if (!input) return
-          input.value = location
-          void window.clinicSearch?.()
-        }, 0)
-      }
       window.com = () => {
         const selected = Math.min(2, Math.max(0, Number(state.sub[1]) || 0))
         const panels = [window.feed, window.adopt, window.clin]
@@ -4311,91 +4294,6 @@ function App() {
         } finally {
           textArea.placeholder = 'Tulis postingan atau tips…'
         }
-      }
-
-      window.usePostLocation = async () => {
-        const draft = window.NP
-        const button = document.querySelector('#np-location-btn')
-        const postButton = document.querySelector('#np-post-btn')
-        const status = document.querySelector('#np-location-status')
-        if (!draft || !button || !status) return
-        if (!navigator.geolocation) {
-          status.textContent = 'GPS tidak didukung perangkat atau browser ini.'
-          return
-        }
-
-        button.disabled = true
-        if (postButton) postButton.disabled = true
-        status.textContent = 'Mengambil kota/daerah dari lokasi GPS…'
-        try {
-          const cachedPoint =
-            state.gpsPosition && Date.now() - lastGpsPositionAt < 5 * 60 * 1000
-              ? state.gpsPosition
-              : null
-          const point =
-            cachedPoint ??
-            (await new Promise((resolve, reject) => {
-              navigator.geolocation.getCurrentPosition(
-                (position) =>
-                  resolve({
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude,
-                  }),
-                (error) => {
-                  const message =
-                    error.code === 1
-                      ? 'Izin lokasi ditolak. Izinkan akses lokasi untuk menambahkan kota/daerah.'
-                      : error.code === 3
-                        ? 'Lokasi GPS belum didapat dalam 30 detik. Periksa izin lokasi dan layanan lokasi perangkat, lalu coba lagi.'
-                        : 'Lokasi belum tersedia. Periksa layanan lokasi perangkat lalu coba lagi.'
-                  reject(new Error(message))
-                },
-                { enableHighAccuracy: false, maximumAge: 300000, timeout: 30000 },
-              )
-            }))
-          const reverseResult = await requestPlacesProxy({
-            action: 'reverse',
-            latitude: point.latitude,
-            longitude: point.longitude,
-            zoom: 10,
-          })
-          const result = reverseResult.result
-          const address = result.address ?? {}
-          const locality =
-            address.city ||
-            address.town ||
-            address.village ||
-            address.municipality ||
-            address.county ||
-            address.state
-          if (!locality) throw new Error('Nama kota/daerah tidak ditemukan dari lokasi GPS.')
-          const locationName =
-            address.state && address.state !== locality ? `${locality}, ${address.state}` : locality
-          if (window.NP !== draft) return
-          draft.locationName = locationName
-          status.textContent = `Lokasi posting: ${locationName}`
-          button.disabled = false
-          if (postButton) postButton.disabled = false
-          button.textContent = 'Hapus lokasi'
-          button.onclick = window.removePostLocation
-        } catch (error) {
-          if (window.NP !== draft) return
-          status.textContent =
-            error instanceof Error ? error.message : 'Lokasi tidak dapat ditambahkan.'
-          button.disabled = false
-          if (postButton) postButton.disabled = false
-        }
-      }
-      window.removePostLocation = () => {
-        const draft = window.NP
-        const button = document.querySelector('#np-location-btn')
-        const status = document.querySelector('#np-location-status')
-        if (!draft || !button || !status) return
-        delete draft.locationName
-        status.textContent = ''
-        button.textContent = 'Tambahkan lokasi'
-        button.disabled = false
-        button.onclick = window.usePostLocation
       }
 
       const socialEscape = (value) =>

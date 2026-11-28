@@ -1040,7 +1040,9 @@ body.native-app #ph {
   position: absolute;
   bottom: 12px;
   left: 12px;
-  background: rgba(15, 23, 42, 0.55);
+  max-width: calc(100% - 84px);
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
@@ -1051,6 +1053,8 @@ body.native-app #ph {
   display: flex;
   align-items: center;
   gap: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   z-index: 2;
 }
 
@@ -2049,34 +2053,10 @@ body.native-app #ph {
   white-space: nowrap;
 }
 
-#prototype-root .community-post-location {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
-  border: 0;
-  background: transparent;
-  padding: 8px 0;
-  color: var(--a);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
 #prototype-root .post-action-bar {
   min-width: 0;
-  flex-wrap: wrap;
-}
-
-#prototype-root .post-action-bar .community-dm-action {
-  border: 0;
-  background: transparent;
-  color: var(--a);
-  font: inherit;
+  flex-wrap: nowrap;
+  gap: clamp(12px, 4vw, 20px);
 }
 
 #prototype-root .cf {

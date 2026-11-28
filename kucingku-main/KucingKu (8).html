@@ -933,8 +933,7 @@ window.NP={photos:[],cat:'Diskusi'};
 newPost=function(){
   window.NP={photos:[],cat:'Diskusi'};
   open_(`<h2 style="margin-bottom:14px">Postingan baru</h2><div class="seg" style="margin-bottom:12px">${['Diskusi','Tips','Tanya'].map(k=>`<div class="chip ${k=='Diskusi'?'on':''}" onclick="NP.cat='${k}';this.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));this.classList.add('on')">${k}</div>`).join('')}</div><textarea id="pt" rows="4" placeholder="Tulis postingan atau tips…"></textarea><div id="npp"></div>
-  <div class="r" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><label class="btn o s" style="margin:0;cursor:pointer">${I('cam',14)} <span id="np-btn-label">Foto (Maks 5)</span><input type="file" accept="image/*" multiple style="display:none" onchange="npPhotos(this)"></label><button class="btn o s" id="np-location-btn" onclick="usePostLocation()">${I('loc',14)} Tambahkan lokasi</button><button class="btn o s" onclick="aiWrite()">${I('spark',14)} Bantu tulis AI</button></div><div class="m" style="font-size:11px;margin-bottom:12px">GPS dikirim ke OpenStreetMap untuk mencari kota/daerah; hanya nama daerah yang ditampilkan.</div><div class="m" id="np-location-status" style="font-size:12px;margin-bottom:12px"></div><button class="btn w" id="np-post-btn" onclick="postIt()">Posting</button>`);
-  void window.usePostLocation();
+  <div class="r" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><label class="btn o s" style="margin:0;cursor:pointer">${I('cam',14)} <span id="np-btn-label">Foto (Maks 5)</span><input type="file" accept="image/*" multiple style="display:none" onchange="npPhotos(this)"></label><button class="btn o s" onclick="aiWrite()">${I('spark',14)} Bantu tulis AI</button></div><button class="btn w" id="np-post-btn" onclick="postIt()">Posting</button>`);
 };
 window.npPhotos=function(input){
   if(!input.files||!input.files.length)return;
@@ -976,7 +975,7 @@ window.postIt=()=>{
   const photos=(NP&&NP.photos&&NP.photos.length)?[...NP.photos]:[];
   if(!x&&!photos.length){toast('Tulis sesuatu atau pilih foto dulu');return}
   const firstPhoto=photos[0]||null;
-  S.fp.unshift({a:S.name,me:1,txt:x,cat:NP.cat||'Diskusi',photo:firstPhoto,photos:photos,location:NP.locationName||'',l:0,k:0,cm:[],t:Date.now()});
+  S.fp.unshift({a:S.name,me:1,txt:x,cat:NP.cat||'Diskusi',photo:firstPhoto,photos:photos,l:0,k:0,cm:[],t:Date.now()});
   cl_();R();toast('Diposting');
 };
 window.fLike=i=>{const p=S.fp[i];p.k^=1;p.l+=p.k?1:-1;R()};
@@ -1104,10 +1103,9 @@ feed=function(){
           </div>
           <div class="m" style="font-size:12px;margin-top:2px">${rel(p.t)}</div>
         </div>
-        ${p.me?rm('fp',i,'Postingan'):`<span style="color:var(--m);cursor:pointer;font-size:18px">${I('more',18)}</span>`}
+        ${p.me?rm('fp',i,'Postingan'):''}
       </div>
 
-      ${p.location?`<button type="button" class="community-post-location" data-location="${esc(p.location)}" onclick="openCommunityMapQuery(this.dataset.location)" aria-label="Lihat lokasi ${esc(p.location)} di peta">${I('loc',13)} Lokasi: ${esc(p.location)}</button>`:''}
       ${galleryHtml}
 
       <div class="r post-action-bar">
@@ -1120,7 +1118,6 @@ feed=function(){
         <div class="post-action-btn" onclick="fShare(${i})">
           ${I('send',20)}
         </div>
-        ${!p.me&&p.authorId?`<button type="button" class="post-action-btn community-dm-action" data-author-id="${esc(p.authorId)}" onclick="event.stopPropagation();openConversation(this.dataset.authorId)" aria-label="Tanya via pesan">${I('msg',20)} <span>DM</span></button>`:''}
         <div class="post-action-btn bookmark-btn ${p.saved?'saved':''}" style="margin-left:auto" onclick="fSavePost(${i})">
           ${I('bookmark',20,p.saved)}
         </div>
