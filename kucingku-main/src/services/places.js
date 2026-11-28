@@ -3,7 +3,7 @@ import { fetchPetDirectoryByCity } from './gemini'
 
 export const FALLBACK_DIRECTORY_SNAPSHOT = '2026-11-28'
 
-export const FALLBACK_PET_PLACES = [
+export const LOCAL_PET_PLACES = [
   { osmType: 'N', osmId: '6433952926', name: 'Klinik & Salon Hewan Cika', category: 'Klinik Hewan', latitude: -7.2782383, longitude: 112.7592058, address: '14, Gubeng Kertajaya XI, Airlangga, Surabaya', city: 'Surabaya' },
   { osmType: 'N', osmId: '6433952925', name: 'Klinik Hewan - Puppy', category: 'Klinik Hewan', latitude: -7.286381, longitude: 112.7526857, address: '27, Jalan Pucang Kerep, Pucang Sewu, Surabaya', city: 'Surabaya' },
   { osmType: 'W', osmId: '451669618', name: 'UPTD Klinik Hewan', category: 'Klinik Hewan', latitude: -7.2303357, longitude: 112.7265772, address: 'Jalan Ikan Teri, Perak Barat, Surabaya', city: 'Surabaya' },
@@ -25,6 +25,8 @@ export const FALLBACK_PET_PLACES = [
   { osmType: 'W', osmId: '530982792', name: 'Pet Shop', category: 'Petshop', latitude: -7.7045442, longitude: 110.4124264, address: 'Jalan Kaliurang, Sardonoharjo, Sleman', city: 'Yogyakarta' },
   { osmType: 'W', osmId: '531010537', name: 'Mochi Mochi Petshop', category: 'Petshop', latitude: -7.8222276, longitude: 110.4172098, address: '9, Jalan Gilang Raya, Baturetno, Bantul', city: 'Yogyakarta' },
 ]
+
+export const FALLBACK_PET_PLACES = LOCAL_PET_PLACES
 
 const FALLBACK_AREAS = [
   { name: 'Surabaya', latitude: -7.2575, longitude: 112.7521 },
