@@ -4,8 +4,41 @@ import { LOCAL_PET_PLACES, searchNearbyPetPlaces } from '../services/places'
 
 const FALLBACK_LOCATION = { lat: -7.4722, lon: 112.4336, accuracy: null }
 const CATEGORIES = ['Semua', 'Klinik Hewan', 'Petshop', 'Grooming']
-const GPS_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+const GPS_CURRENT_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+const GPS_WATCH_OPTIONS = { enableHighAccuracy: false, maximumAge: 30000, timeout: 15000 }
 const noop = () => {}
+const LAST_COORDS_KEY = 'kucingku_last_coords'
+
+function isValidLocation(location) {
+  const lat = Number(location?.lat)
+  const lon = Number(location?.lon)
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+}
+
+function readLastCoordinates() {
+  if (typeof window === 'undefined') return null
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LAST_COORDS_KEY) ?? 'null')
+    if (!isValidLocation(saved)) return null
+    const accuracy = Number(saved.accuracy)
+    return {
+      lat: Number(saved.lat),
+      lon: Number(saved.lon),
+      accuracy: Number.isFinite(accuracy) ? accuracy : null,
+    }
+  } catch (error) {
+    console.warn('Koordinat GPS terakhir tidak dapat dibaca.', error)
+    return null
+  }
+}
+
+function saveLastCoordinates(location) {
+  try {
+    window.localStorage.setItem(LAST_COORDS_KEY, JSON.stringify(location))
+  } catch (error) {
+    console.warn('Koordinat GPS terakhir tidak dapat disimpan.', error)
+  }
+}
 
 function distanceKm(first, second) {
   const radians = (degrees) => (degrees * Math.PI) / 180
@@ -99,6 +132,7 @@ function popupContent(place, onRoute) {
 }
 
 export default function KlinikMapTab({ onPermissionChange = noop }) {
+  const [initialLocation] = useState(() => readLastCoordinates() ?? FALLBACK_LOCATION)
   const mapElementRef = useRef(null)
   const mapRef = useRef(null)
   const markerLayerRef = useRef(null)
@@ -107,12 +141,13 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
   const watchIdRef = useRef(null)
   const fallbackTimerRef = useRef(null)
   const gpsGenerationRef = useRef(0)
+  const hasRealGpsRef = useRef(false)
   const lastGpsSearchRef = useRef(null)
   const lastLoadedQueryRef = useRef('')
-  const userLocationRef = useRef(FALLBACK_LOCATION)
+  const userLocationRef = useRef(initialLocation)
   const searchTextRef = useRef('')
-  const [userLocation, setUserLocation] = useState(FALLBACK_LOCATION)
-  const [activeCenter, setActiveCenter] = useState(FALLBACK_LOCATION)
+  const [userLocation, setUserLocation] = useState(initialLocation)
+  const [activeCenter, setActiveCenter] = useState(initialLocation)
   const [searchText, setSearchText] = useState('')
   const [places, setPlaces] = useState([])
   const [category, setCategory] = useState('Semua')
@@ -231,6 +266,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
   }, [])
 
   const startGpsTracking = useCallback(() => {
+    if (initialLocation !== FALLBACK_LOCATION) hasRealGpsRef.current = true
     const generation = gpsGenerationRef.current + 1
     gpsGenerationRef.current = generation
     window.clearTimeout(fallbackTimerRef.current)
@@ -244,8 +280,23 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
     let permissionReported = false
     let active = true
     const isCurrent = () => active && gpsGenerationRef.current === generation
+    const adoptSavedLocation = () => {
+      const saved = readLastCoordinates()
+      if (saved) {
+        hasRealGpsRef.current = true
+        if (!hasGpsFix) {
+          userLocationRef.current = saved
+          setUserLocation(saved)
+          if (!searchTextRef.current.trim()) setActiveCenter(saved)
+        }
+        setLocationWarning('')
+        return true
+      }
+      return hasRealGpsRef.current
+    }
     const applyFallbackLocation = (message) => {
       if (!isCurrent() || hasGpsFix) return
+      if (adoptSavedLocation()) return
       setLocationWarning(message)
       if (fallbackApplied) return
       fallbackApplied = true
@@ -262,8 +313,10 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
         lon: position.coords.longitude,
         accuracy: position.coords.accuracy,
       }
-      if (!Number.isFinite(nextLocation.lat) || !Number.isFinite(nextLocation.lon)) return
+      if (!isValidLocation(nextLocation)) return
       hasGpsFix = true
+      hasRealGpsRef.current = true
+      saveLastCoordinates(nextLocation)
       window.clearTimeout(fallbackTimerRef.current)
       userLocationRef.current = nextLocation
       setUserLocation(nextLocation)
@@ -276,6 +329,13 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
     }
     const handlePositionError = (error) => {
       if (!isCurrent()) return
+      if (adoptSavedLocation()) {
+        if (error.code === 1 && !permissionReported) {
+          permissionReported = true
+          onPermissionChange(false)
+        }
+        return
+      }
       if (error.code === 1) {
         if (!permissionReported) {
           permissionReported = true
@@ -302,12 +362,12 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
       navigator.geolocation.getCurrentPosition(
         receivePosition,
         handlePositionError,
-        GPS_OPTIONS,
+        GPS_CURRENT_OPTIONS,
       )
       watchIdRef.current = navigator.geolocation.watchPosition(
         receivePosition,
         handlePositionError,
-        GPS_OPTIONS,
+        GPS_WATCH_OPTIONS,
       )
     } catch (error) {
       console.error('Pelacakan GPS Klinik tidak dapat dimulai.', error)
@@ -322,7 +382,7 @@ export default function KlinikMapTab({ onPermissionChange = noop }) {
         watchIdRef.current = null
       }
     }
-  }, [loadPlaces, onPermissionChange])
+  }, [initialLocation, loadPlaces, onPermissionChange])
 
   useEffect(() => {
     const stopTracking = startGpsTracking()
