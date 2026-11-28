@@ -1,0 +1,388 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+const userAgent = 'KucingKu/1.0 (OpenStreetMap community data client)'
+const indonesiaBounds = '94.5,-11.5,141.5,6.5'
+
+type JsonRecord = Record<string, unknown>
+
+function jsonResponse(body: JsonRecord, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function validCoordinate(latitude: number, longitude: number) {
+  return Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -11.5 &&
+    latitude <= 6.5 &&
+    longitude >= 94.5 &&
+    longitude <= 141.5
+}
+
+function normalizedLocation(feature: JsonRecord, fallback: string) {
+  const properties = (feature.properties ?? {}) as JsonRecord
+  const geometry = (feature.geometry ?? {}) as JsonRecord
+  const coordinates = geometry.coordinates as number[] | undefined
+  const longitude = Number(coordinates?.[0])
+  const latitude = Number(coordinates?.[1])
+  if (!validCoordinate(latitude, longitude)) return null
+
+  const labelParts = [
+    properties.name,
+    properties.housenumber && properties.street
+      ? `${properties.housenumber} ${properties.street}`
+      : properties.street,
+    properties.district ?? properties.suburb,
+    properties.city ?? properties.locality,
+    properties.state,
+  ]
+    .filter((part): part is string => typeof part === 'string' && Boolean(part.trim()))
+  const cityName = String(
+    properties.city ??
+      properties.town ??
+      properties.municipality ??
+      properties.county ??
+      properties.locality ??
+      properties.name ??
+      fallback,
+  )
+  return {
+    id: `${properties.osm_type ?? 'photon'}/${properties.osm_id ?? `${latitude}/${longitude}`}`,
+    label: [...new Set(labelParts)].join(', ') || fallback,
+    detail: [properties.type, properties.city, properties.state]
+      .filter((part): part is string => typeof part === 'string' && Boolean(part))
+      .join(' · '),
+    cityName: cityName.replace(/^(Kota|Kabupaten)\s+/i, '').split(',')[0].trim(),
+    latitude,
+    longitude,
+    placeType: properties.type ?? properties.osm_value ?? '',
+  }
+}
+
+async function retryFetch(
+  url: string,
+  init: RequestInit,
+  service: string,
+  beforeAttempt?: () => Promise<void>,
+) {
+  let lastError: Error | undefined
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await beforeAttempt?.()
+    let response: Response
+    try {
+      response = await fetch(url, {
+        ...init,
+        headers: {
+          'User-Agent': userAgent,
+          ...(init.headers ?? {}),
+        },
+      })
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error
+      lastError = error instanceof Error ? error : new Error(`${service} gagal dihubungi.`)
+      if (attempt === 2) throw lastError
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt))
+      continue
+    }
+
+    if (response.ok) return response
+    lastError = new Error(`${service} merespons HTTP ${response.status}.`)
+    if ((response.status !== 429 && response.status !== 504) || attempt === 2) {
+      throw lastError
+    }
+    if (attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt))
+    }
+  }
+  throw lastError ?? new Error(`${service} sementara tidak tersedia.`)
+}
+
+async function reserveNominatimSlot(admin: ReturnType<typeof createClient>) {
+  const { data, error } = await admin.rpc('reserve_places_nominatim_slot')
+  if (error) throw new Error(`Antrean pencarian lokasi gagal: ${error.message}`)
+  const delayMs = Number(data)
+  if (Number.isFinite(delayMs) && delayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs))
+  }
+}
+
+async function searchPhoton(query: string, limit = 8) {
+  const url = new URL('https://photon.komoot.io/api/')
+  url.searchParams.set('q', query)
+  url.searchParams.set('limit', String(limit))
+  url.searchParams.set('lang', 'id')
+  url.searchParams.set('bbox', indonesiaBounds)
+  const response = await retryFetch(url.toString(), { headers: { Accept: 'application/json' } }, 'Photon')
+  const payload = await response.json()
+  if (!Array.isArray(payload.features)) throw new Error('Photon mengembalikan format data yang tidak valid.')
+  return payload.features
+}
+
+async function searchNominatim(
+  admin: ReturnType<typeof createClient>,
+  query: string,
+  limit = 5,
+) {
+  const url = new URL('https://nominatim.openstreetmap.org/search')
+  url.searchParams.set('format', 'jsonv2')
+  url.searchParams.set('countrycodes', 'id')
+  url.searchParams.set('limit', String(limit))
+  url.searchParams.set('addressdetails', '1')
+  url.searchParams.set('extratags', '1')
+  url.searchParams.set('q', query)
+  const response = await retryFetch(
+    url.toString(),
+    { headers: { Accept: 'application/json', 'Accept-Language': 'id' } },
+    'Nominatim',
+    () => reserveNominatimSlot(admin),
+  )
+  const payload = await response.json()
+  if (!Array.isArray(payload)) throw new Error('Nominatim mengembalikan format data yang tidak valid.')
+  return payload
+}
+
+function mapNominatimResult(result: JsonRecord, fallback: string) {
+  const latitude = Number(result.lat)
+  const longitude = Number(result.lon)
+  if (!validCoordinate(latitude, longitude)) return null
+  const address = (result.address ?? {}) as JsonRecord
+  const cityName = String(
+    address.city ?? address.town ?? address.municipality ?? address.county ?? address.state ?? fallback,
+  )
+  return {
+    id: `${result.osm_type ?? 'place'}/${result.osm_id ?? `${latitude}/${longitude}`}`,
+    label: String(result.display_name ?? result.name ?? fallback),
+    detail: String(result.type ?? result.class ?? ''),
+    cityName,
+    latitude,
+    longitude,
+    placeType: String(result.addresstype ?? result.type ?? ''),
+  }
+}
+
+async function requireUser(request: Request) {
+  const url = Deno.env.get('SUPABASE_URL')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const authorization = request.headers.get('Authorization')
+  if (!url || !anonKey || !serviceKey) {
+    throw new Error('Konfigurasi Supabase Edge Function belum lengkap.')
+  }
+  if (!authorization?.startsWith('Bearer ')) {
+    return { error: jsonResponse({ error: 'Masuk ke akun KucingKu untuk memakai pencarian Klinik.' }, 401) }
+  }
+  const token = authorization.slice('Bearer '.length)
+  const userClient = createClient(url, anonKey, {
+    global: { headers: { Authorization: authorization } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data, error } = await userClient.auth.getUser(token)
+  if (error || !data.user) {
+    return { error: jsonResponse({ error: 'Sesi pengguna tidak valid. Masuk kembali lalu coba lagi.' }, 401) }
+  }
+  return {
+    user: data.user,
+    admin: createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  }
+}
+
+async function enforceUserLimit(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { data, error } = await admin.rpc('consume_places_request', {
+    p_user_id: userId,
+  })
+  if (error) throw new Error(`Pembatasan laju pencarian gagal: ${error.message}`)
+  if (data !== true) {
+    return jsonResponse(
+      { error: 'Pencarian terlalu sering. Tunggu sebentar sebelum mencoba lagi.' },
+      429,
+    )
+  }
+  return null
+}
+
+function makeOverpassQuery(latitude: number, longitude: number, radius: number) {
+  return `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radius},${latitude},${longitude});nwr["shop"="pet"](around:${radius},${latitude},${longitude});nwr["shop"="pet_grooming"](around:${radius},${latitude},${longitude}););out center tags;`
+}
+
+async function fetchOverpass(query: string) {
+  const endpoints = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ]
+  const errors: string[] = []
+  for (const endpoint of endpoints) {
+    try {
+      const response = await retryFetch(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: `data=${encodeURIComponent(query)}`,
+        },
+        'Overpass',
+      )
+      const payload = await response.json()
+      if (!Array.isArray(payload.elements)) {
+        throw new Error('Overpass mengembalikan format data yang tidak valid.')
+      }
+      return payload
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'Mirror Overpass tidak tersedia.')
+    }
+  }
+  throw new Error(errors.join(' '))
+}
+
+async function handleRequest(
+  request: Request,
+  admin: ReturnType<typeof createClient>,
+) {
+  const body = await request.json() as JsonRecord
+  const action = String(body.action ?? '')
+
+  if (action === 'autocomplete') {
+    const query = String(body.query ?? '').trim()
+    if (query.length < 3 || query.length > 180) {
+      return jsonResponse({ error: 'Masukkan setidaknya 3 karakter untuk mencari lokasi.' }, 400)
+    }
+    const features = await searchPhoton(query)
+    const suggestions = features
+      .map((feature: JsonRecord) => normalizedLocation(feature, query))
+      .filter((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
+    return jsonResponse({ suggestions })
+  }
+
+  if (action === 'geocode') {
+    const query = String(body.query ?? '').trim()
+    if (query.length < 2 || query.length > 180) {
+      return jsonResponse({ error: 'Nama lokasi yang dicari tidak valid.' }, 400)
+    }
+    try {
+      const features = await searchPhoton(query, 10)
+      const result = features
+        .map((feature: JsonRecord) => normalizedLocation(feature, query))
+        .find((feature: ReturnType<typeof normalizedLocation>) => feature !== null)
+      if (result) return jsonResponse({ location: result, provider: 'photon' })
+    } catch {
+      // Nominatim is the required fallback when Photon is unavailable.
+    }
+
+    const results = await searchNominatim(admin, query)
+    const location = results
+      .map((result: JsonRecord) => mapNominatimResult(result, query))
+      .find((result: ReturnType<typeof mapNominatimResult>) => result !== null)
+    if (!location) return jsonResponse({ error: 'Lokasi tidak ditemukan di Indonesia.' }, 404)
+    return jsonResponse({ location, provider: 'nominatim' })
+  }
+
+  if (action === 'reverse') {
+    const latitude = Number(body.latitude)
+    const longitude = Number(body.longitude)
+    if (!validCoordinate(latitude, longitude)) {
+      return jsonResponse({ error: 'Koordinat lokasi tidak valid.' }, 400)
+    }
+    const url = new URL('https://nominatim.openstreetmap.org/reverse')
+    url.searchParams.set('format', 'jsonv2')
+    url.searchParams.set('zoom', String(Math.min(18, Math.max(3, Number(body.zoom) || 10))))
+    url.searchParams.set('addressdetails', '1')
+    url.searchParams.set('lat', String(latitude))
+    url.searchParams.set('lon', String(longitude))
+    const response = await retryFetch(
+      url.toString(),
+      { headers: { Accept: 'application/json', 'Accept-Language': 'id' } },
+      'Nominatim',
+      () => reserveNominatimSlot(admin),
+    )
+    const result = await response.json()
+    return jsonResponse({ result })
+  }
+
+  if (action === 'places') {
+    const latitude = Number(body.latitude)
+    const longitude = Number(body.longitude)
+    const radiusKm = Number(body.radiusKm ?? 3)
+    if (
+      !validCoordinate(latitude, longitude) ||
+      !Number.isFinite(radiusKm) ||
+      radiusKm < 1 ||
+      radiusKm > 10
+    ) {
+      return jsonResponse({ error: 'Lokasi atau radius pencarian tidak valid.' }, 400)
+    }
+    const roundedLatitude = Number(latitude.toFixed(3))
+    const roundedLongitude = Number(longitude.toFixed(3))
+    const category = 'veterinary,pet,grooming'
+    const bounds = `${(roundedLatitude - radiusKm / 111).toFixed(3)},${(roundedLongitude - radiusKm / 100).toFixed(3)},${(roundedLatitude + radiusKm / 111).toFixed(3)},${(roundedLongitude + radiusKm / 100).toFixed(3)}`
+    const cacheKey = `${category}:${bounds}:${radiusKm}`
+    const { data: cached, error: cacheError } = await admin
+      .from('places_cache')
+      .select('data,fetched_at')
+      .eq('cache_key', cacheKey)
+      .maybeSingle()
+    if (cacheError) throw new Error(`Cache lokasi gagal dibaca: ${cacheError.message}`)
+    if (
+      cached &&
+      Date.now() - new Date(cached.fetched_at).getTime() < 24 * 60 * 60 * 1000
+    ) {
+      return jsonResponse({ elements: cached.data, cached: true, fetchedAt: cached.fetched_at })
+    }
+
+    const query = makeOverpassQuery(latitude, longitude, Math.round(radiusKm * 1000))
+    const result = await fetchOverpass(query)
+    const fetchedAt = new Date().toISOString()
+    const { error: writeError } = await admin.from('places_cache').upsert({
+      cache_key: cacheKey,
+      category,
+      bbox: bounds,
+      data: result.elements,
+      fetched_at: fetchedAt,
+    })
+    if (writeError) throw new Error(`Cache lokasi gagal disimpan: ${writeError.message}`)
+    return jsonResponse({ elements: result.elements, cached: false, fetchedAt })
+  }
+
+  return jsonResponse({ error: 'Operasi pencarian tidak dikenal.' }, 400)
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode permintaan tidak didukung.' }, 405)
+  }
+  try {
+    const auth = await requireUser(request)
+    if ('error' in auth) return auth.error
+    const rateLimitResponse = await enforceUserLimit(auth.admin, auth.user.id)
+    if (rateLimitResponse) return rateLimitResponse
+    return await handleRequest(request, auth.admin)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Layanan Klinik sedang tidak tersedia.'
+    console.error('places-proxy request failed:', message)
+    const status = /merespons HTTP 429|merespons HTTP 504/.test(message) ? 503 : 500
+    return jsonResponse(
+      {
+        error: status === 503
+          ? 'Pencarian sedang padat. Coba lagi beberapa saat.'
+          : 'Pencarian tempat sementara tidak tersedia. Periksa koneksi lalu coba lagi.',
+      },
+      status,
+    )
+  }
+})

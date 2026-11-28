@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Capacitor } from '@capacitor/core'
 import L from 'leaflet'
+import OpeningHours from 'opening_hours'
 import prototypeHtml from '../KucingKu (8).html?raw'
 import {
   getSession,
@@ -12,12 +13,11 @@ import {
   insertStory,
   insertCommunityInteraction,
   loadAppData,
-  upsertCatTrackerLiveLocation,
-  loadLatestCatTrackerLocation,
-  loadTodayCatTrackerLocations,
-  resolveCatTrackerCode,
-  subscribeToTrackerLocations,
-  removeTrackerLocationsSubscription,
+  insertCatLocation,
+  loadLatestCatLocation,
+  loadCatLocationHistory,
+  subscribeToCatLocations,
+  removeCatLocationsSubscription,
   persistAppData,
   signIn,
   signOut,
@@ -25,13 +25,11 @@ import {
   sendDirectMessage,
   updateProfile,
 } from './services/supabase'
-import {
-  cleanAiResponse,
-  fetchPetDirectoryByCity,
-  generateGeminiText,
-  searchPetPlacesRealTime,
-} from './services/gemini'
+import { loadFavoritePlaces, loadPlaceReviews, requestPlacesProxy, saveFavoritePlace, removeFavoritePlace, addPlaceReview } from './services/places'
+import { cleanAiResponse, generateGeminiText } from './services/gemini'
 import 'leaflet/dist/leaflet.css'
+import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
+import 'leaflet.markercluster'
 import './App.css'
 
 const collectionKeys = {
@@ -87,98 +85,14 @@ function clinicFallbackName(category, road, area, latitude, longitude) {
   return `${categoryLabel} · ${location}`
 }
 
-const CURATED_CLINIC_FALLBACK = [
-  {
-    id: 'curated/veterinary-gubeng',
-    category: 'Klinik',
-    name: 'Klinik Hewan',
-    address: 'Jl. Gubeng Kertajaya VII Raya No. 54, Airlangga, Surabaya',
-    openingHours: 'Mo-Sa 10:00-19:00',
-    latitude: -7.2751337,
-    longitude: 112.7551882,
-  },
-  {
-    id: 'curated/veterinary-cika',
-    category: 'Grooming',
-    name: 'Klinik & Salon Hewan Cika',
-    address: 'Gubeng Kertajaya XI No. 14, Airlangga, Surabaya',
-    latitude: -7.2782383,
-    longitude: 112.7592058,
-  },
-  {
-    id: 'curated/petshop-shizuka',
-    category: 'Pet shop',
-    name: 'Shizuka Pet Shop',
-    address: 'Jl. Dinoyo No. 29, Keputran, Surabaya',
-    latitude: -7.2797792,
-    longitude: 112.744151,
-  },
-  {
-    id: 'curated/veterinary-puppy',
-    category: 'Klinik',
-    name: 'Klinik Hewan - Puppy',
-    address: 'Jl. Pucang Kerep No. 27, Pucang Sewu, Surabaya',
-    latitude: -7.286381,
-    longitude: 112.7526857,
-  },
-  {
-    id: 'curated/veterinary-kp',
-    category: 'Klinik',
-    name: 'Klinik Hewan K and P Clinic',
-    address: 'Jl. Wonorejo III No. 691, Surabaya',
-    latitude: -7.2699394,
-    longitude: 112.731262,
-  },
-  {
-    id: 'curated/petshop-hobby',
-    category: 'Pet shop',
-    name: 'Hobby Pet Center',
-    address: 'Jl. Bratang Binangun No. 47, Baratajaya, Surabaya',
-    latitude: -7.2963521,
-    longitude: 112.7598554,
-  },
-].map((place) => ({
-  ...place,
-  openingHours: place.openingHours ?? '',
-  openingStatus: 'Tidak diketahui',
-}))
-
 function clinicOpeningStatus(openingHours) {
   if (!openingHours) return 'Tidak diketahui'
-  if (openingHours.trim() === '24/7') return 'Buka'
-  const dayCodes = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-  const now = new Date()
-  const currentDay = dayCodes[now.getDay()]
-  const minutesNow = now.getHours() * 60 + now.getMinutes()
-  const rules = openingHours.split(';').map((rule) => rule.trim())
-  let hasDaySchedule = false
-  let matchedDaySchedule = false
-  for (const rule of rules) {
-    const dayMatch = rule.match(/^(Mo|Tu|We|Th|Fr|Sa|Su)(?:-(Mo|Tu|We|Th|Fr|Sa|Su))?\s+/)
-    if (dayMatch) {
-      hasDaySchedule = true
-      const start = dayCodes.indexOf(dayMatch[1])
-      const end = dayCodes.indexOf(dayMatch[2] ?? dayMatch[1])
-      const today = dayCodes.indexOf(currentDay)
-      const matchesDay =
-        start <= end ? today >= start && today <= end : today >= start || today <= end
-      if (!matchesDay) continue
-      matchedDaySchedule = true
-    }
-    if (/\boff\b/i.test(rule)) return 'Tutup'
-    const intervals = [...rule.matchAll(/(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})/g)]
-    if (!intervals.length) continue
-    return intervals.some((match) => {
-      const start = Number(match[1]) * 60 + Number(match[2])
-      const end = Number(match[3]) * 60 + Number(match[4])
-      return end >= start
-        ? minutesNow >= start && minutesNow < end
-        : minutesNow >= start || minutesNow < end
-    })
-      ? 'Buka'
-      : 'Tutup'
+  try {
+    const hours = new OpeningHours(openingHours)
+    return hours.getState() ? 'Buka' : 'Tutup'
+  } catch {
+    return 'Tidak diketahui'
   }
-  return hasDaySchedule && !matchedDaySchedule ? 'Tutup' : 'Tidak diketahui'
 }
 
 function clinicMarkerColor(category) {
@@ -620,6 +534,23 @@ function removeClinicMap() {
   clinicMapUserMoved = false
 }
 
+function createClinicMarkerIcon(category, selected = false) {
+  const color = clinicMarkerColor(category)
+  const glyph =
+    category === 'Pet shop'
+      ? '<path d="M5 9h14l1 11H4L5 9Zm3 0a4 4 0 0 1 8 0" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+      : category === 'Grooming'
+        ? '<path d="M6 5l12 14M18 5 6 19M5 8l2-2m10 12 2-2M5 16l2 2m10-12 2 2" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"/>'
+        : '<path d="M12 5v14M5 12h14" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"/>'
+  return L.divIcon({
+    className: 'clinic-marker-icon',
+    html: `<span class="clinic-marker-pin${selected ? ' is-selected' : ''}" style="--clinic-marker-color:${color}"><svg viewBox="0 0 24 24" aria-hidden="true">${glyph}</svg></span>`,
+    iconSize: selected ? [46, 54] : [38, 46],
+    iconAnchor: selected ? [23, 50] : [19, 42],
+    popupAnchor: [0, -38],
+  })
+}
+
 function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   if (!element || !center) {
     removeClinicMap()
@@ -644,11 +575,19 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
       doubleClickZoom: true,
       boxZoom: true,
     }).setView(coordinates, 13, { animate: false })
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(
+      import.meta.env.VITE_MAP_TILE_URL ||
+        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
+      },
+    ).addTo(clinicMap)
+    clinicMapMarkers = L.markerClusterGroup({
+      maxClusterRadius: 44,
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,
     }).addTo(clinicMap)
-    clinicMapMarkers = L.layerGroup().addTo(clinicMap)
     clinicMapPlaceMarkers = new Map()
     clinicMapUserMoved = false
     clinicMapProgrammaticMoveUntil = 0
@@ -717,20 +656,16 @@ function syncClinicMap(element, center, places, route, centerSource = 'gps') {
   clinicMapMarkers.clearLayers()
   clinicMapPlaceMarkers.clear()
   for (const place of places.filter(isValidPetPlace)) {
-    const color = clinicMarkerColor(place.category)
-    const marker = L.circleMarker([place.latitude, place.longitude], {
-      radius: place.id === clinicMapSelectedPlaceId ? 11 : 8,
-      color: '#ffffff',
-      weight: 2,
-      fillColor: color,
-      fillOpacity: 0.95,
+    const marker = L.marker([place.latitude, place.longitude], {
+      icon: createClinicMarkerIcon(place.category, place.id === clinicMapSelectedPlaceId),
+      title: `${place.name} · ${place.category}`,
+      alt: `${place.category}: ${place.name}`,
     })
     const popup = document.createElement('div')
     const name = document.createElement('strong')
     name.textContent = place.name
     const details = document.createElement('div')
-    const ratingText = Number.isFinite(place.rating) ? ` · ★ ${place.rating.toFixed(1)}` : ''
-    details.textContent = `${place.category} · ${place.distanceKm.toFixed(1)} km${ratingText}`
+    details.textContent = `${place.category} · ${place.distanceKm.toFixed(1)} km`
     const hours = document.createElement('div')
     hours.textContent = place.openingHours || 'Jam buka tidak tercantum'
     popup.append(name, details, hours)
@@ -886,6 +821,15 @@ function emptyLegacyData(state) {
   state.clinicLoading = false
   state.clinicsLoaded = Boolean(state.clinics?.length)
   state.clinicFilter = 'Semua'
+  state.clinicCategoryFilters = ['Klinik Hewan', 'Petshop', 'Grooming']
+  state.clinicRadiusKm = 3
+  state.clinicOpenNowOnly = false
+  state.clinicSelectedPlaceId = null
+  state.clinicSheetPosition = 'collapsed'
+  state.clinicFavorites = []
+  state.clinicReviews = []
+  state.clinicReviewsLoading = false
+  state.clinicShowSaved = false
   state.clinicRoute = null
   state.clinicError = ''
   state.clinicErrorStage = ''
@@ -905,6 +849,13 @@ function emptyLegacyData(state) {
   state.lastLocationTimestamp = null
   state.now = Date.now()
   state.trackerAlerts = []
+  state.trackerRole = 'monitor'
+  state.trackerSelectedCatId = null
+  state.trackerTransmitting = false
+  state.trackerSimulation = false
+  state.trackerPackageCount = 0
+  state.trackerLastPacketAt = null
+  state.trackerTransmitError = ''
   state.trackerAlertStates = {}
   state.trackerConditionStates = {}
   state.trackerStatus = ''
@@ -1002,122 +953,6 @@ function App() {
       state.replyTarget = null
       window.__kkUser = null
 
-      let publicTrackerOverlay
-      const publicTrackerButton = document.createElement('button')
-      publicTrackerButton.type = 'button'
-      publicTrackerButton.textContent = 'Mode Kalung · Tanpa Login'
-      publicTrackerButton.style.cssText =
-        'position:fixed;right:16px;bottom:18px;z-index:9998;border:0;border-radius:999px;padding:13px 18px;background:#2563eb;color:#fff;font:700 14px sans-serif;box-shadow:0 6px 20px #0003'
-      document.body.append(publicTrackerButton)
-      const closePublicTrackerMode = () => {
-        if (publicTrackerOverlay?.watchId !== undefined) {
-          navigator.geolocation.clearWatch(publicTrackerOverlay.watchId)
-        }
-        publicTrackerOverlay?.element.remove()
-        publicTrackerOverlay = undefined
-      }
-      window.openStandaloneTrackerMode = (prefill = '') => {
-        if (publicTrackerOverlay) {
-          const input = publicTrackerOverlay.element.querySelector('#public-tracker-code')
-          if (input && prefill) input.value = prefill
-          publicTrackerOverlay.element.hidden = false
-          return
-        }
-        const element = document.createElement('section')
-        element.setAttribute('aria-label', 'Mode Kalung')
-        element.style.cssText =
-          'position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:20px;background:#f4f7fb;font-family:system-ui,sans-serif'
-        element.innerHTML =
-          '<div style="width:min(100%,440px);padding:24px;border-radius:22px;background:#fff;box-shadow:0 15px 50px #12203a30;text-align:center">' +
-          '<button id="public-tracker-close" type="button" aria-label="Tutup" style="float:right;border:0;background:transparent;font-size:24px">×</button>' +
-          '<h2 style="margin:22px 0 8px">Mode Kalung</h2><p style="color:#64748b">Gunakan HP ini sebagai chip GPS simulasi.</p>' +
-          '<div id="public-tracker-form"><label for="public-tracker-code" style="display:block;text-align:left;margin:18px 0 6px;font-weight:700">Nomor ID Kucing</label>' +
-          '<input id="public-tracker-code" inputmode="numeric" autocomplete="off" placeholder="Contoh: 00000001" style="box-sizing:border-box;width:100%;padding:14px;border:1px solid #cbd5e1;border-radius:12px;font-size:18px">' +
-          '<button id="public-tracker-start" type="button" style="width:100%;margin-top:14px;padding:16px;border:0;border-radius:14px;background:#2563eb;color:#fff;font-weight:800;font-size:16px">Hubungkan &amp; Mulai Kirim Lokasi</button></div>' +
-          '<p id="public-tracker-status" role="status" style="min-height:44px;margin:18px 0;color:#475569"></p>' +
-          '<button id="public-tracker-stop" type="button" hidden style="width:100%;padding:16px;border:0;border-radius:14px;background:#dc2626;color:#fff;font-weight:800;font-size:16px">Putuskan / Berhenti</button>' +
-          '<p style="margin:12px 0 0;color:#64748b;font-size:12px">Izinkan akses lokasi. Browser HP memerlukan HTTPS.</p></div>'
-        document.body.append(element)
-        publicTrackerOverlay = { element, watchId: undefined, resolvedCat: null, inFlight: false, lastAttemptAt: 0 }
-        const input = element.querySelector('#public-tracker-code')
-        const status = element.querySelector('#public-tracker-status')
-        const form = element.querySelector('#public-tracker-form')
-        const startButton = element.querySelector('#public-tracker-start')
-        const stopButton = element.querySelector('#public-tracker-stop')
-        element.querySelector('#public-tracker-close').addEventListener('click', closePublicTrackerMode)
-        stopButton.addEventListener('click', closePublicTrackerMode)
-        startButton.addEventListener('click', async () => {
-          const session = publicTrackerOverlay
-          if (!session || session.watchId !== undefined) return
-          if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-            status.textContent = 'GPS di browser memerlukan alamat HTTPS. Buka aplikasi melalui domain HTTPS/tunnel.'
-            return
-          }
-          if (!navigator.geolocation) {
-            status.textContent = 'Browser ini tidak mendukung GPS.'
-            return
-          }
-          startButton.disabled = true
-          status.textContent = 'Mencari Nomor ID Kucing…'
-          try {
-            session.resolvedCat = await resolveCatTrackerCode(input.value)
-          } catch (error) {
-            status.textContent = error instanceof Error ? error.message : 'Nomor ID tidak dapat diverifikasi.'
-            startButton.disabled = false
-            return
-          }
-          form.hidden = true
-          element.querySelector('#public-tracker-close').hidden = true
-          stopButton.hidden = false
-          status.textContent = `ID ${session.resolvedCat.cat_code} ditemukan. Menunggu izin dan sinyal GPS…`
-          session.watchId = navigator.geolocation.watchPosition(
-            async (position) => {
-              if (
-                session.inFlight ||
-                !publicTrackerOverlay ||
-                Date.now() - session.lastAttemptAt < 5000
-              ) return
-              session.inFlight = true
-              session.lastAttemptAt = Date.now()
-              const point = {
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                altitude: position.coords.altitude,
-                speed: position.coords.speed,
-                accuracy: position.coords.accuracy,
-                heading: position.coords.heading,
-                batteryPercent: await readBatteryPercent(),
-              }
-              if (publicTrackerOverlay !== session) return
-              try {
-                const row = await upsertCatTrackerLiveLocation(session.resolvedCat.cat_code, point)
-                const name = row.cat_name || session.resolvedCat.cat_name
-                status.textContent =
-                  `Terhubung ke ${name} (ID: ${session.resolvedCat.cat_code}) — Live ${new Date(row.created_at).toLocaleTimeString('id-ID')}. ${row.history_saved ? 'Riwayat disimpan.' : 'Riwayat tidak berubah.'}`
-                status.style.color = '#15803d'
-              } catch (error) {
-                status.textContent =
-                  error instanceof Error ? `Gagal mengirim paket GPS: ${error.message}` : 'Gagal mengirim paket GPS.'
-                status.style.color = '#b91c1c'
-              } finally {
-                session.inFlight = false
-              }
-            },
-            (error) => {
-              status.textContent =
-                error.code === 1
-                  ? 'Izin lokasi ditolak. Aktifkan izin lokasi untuk browser ini.'
-                  : 'GPS belum memberi lokasi. Periksa layanan lokasi dan coba lagi.'
-              status.style.color = '#b91c1c'
-            },
-            { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 },
-          )
-        })
-        input.value = prefill
-        input.focus()
-      }
-      publicTrackerButton.addEventListener('click', () => window.openStandaloneTrackerMode())
-      window.addEventListener('pagehide', closePublicTrackerMode, { once: true })
       const socialRoot = document.createElement('div')
       socialRoot.id = 'kk-social-screen'
       socialRoot.hidden = true
@@ -1132,7 +967,7 @@ function App() {
       let trackerNavigationLastRequestAt = 0
       let trackerNavigationLastOrigin
       let trackerNavigationLastDestination
-      let trackerNavigationCatCode = ''
+      let trackerNavigationCatId = ''
       let lastGpsPositionAt = 0
       let locationPermissionDenied = false
       let trackerHistoryInterval
@@ -1143,6 +978,15 @@ function App() {
       let trackerRealtimeChannel
       let trackerRealtimeKey = ''
       let trackerHistoryKey = ''
+      let trackerTransmitterWatchId
+      let trackerTransmitterInterval
+      let trackerTransmitterPoint
+      let trackerTransmitterOrigin
+      let trackerTransmitterCatId = ''
+      let trackerTransmitterUserId = ''
+      let trackerTransmitterInFlight = false
+      let trackerTransmitterGeneration = 0
+      let trackerSimulationStep = 0
       const locationOptions = { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
       const locationPermissionGuide =
         'Izin lokasi ditolak. Aktifkan akses lokasi KucingKu di pengaturan browser/perangkat, lalu nyalakan kembali toggle "Izin lokasi" di Profil.'
@@ -1216,7 +1060,7 @@ function App() {
       }
       const evaluateTrackerSignal = () => {
         const lastPoint = state.trackedPosition
-        const catKey = state.cats[state.cur]?.trackingId ?? 'cat'
+        const catKey = getSelectedTrackerCat()?.trackingId ?? 'cat'
         const signalKey = `${catKey}:signal-lost`
         const lastUpdateAt = lastPoint ? Date.parse(lastPoint.created_at) : trackerStartedAt
         if (trackerStartedAt && Date.now() - lastUpdateAt > 30000) {
@@ -1267,7 +1111,7 @@ function App() {
         trackerNavigationLastRequestAt = 0
         trackerNavigationLastOrigin = undefined
         trackerNavigationLastDestination = undefined
-        trackerNavigationCatCode = ''
+        trackerNavigationCatId = ''
         state.trackerNavigationActive = false
         state.trackerNavigationPosition = null
         state.trackerNavigationRoute = []
@@ -1375,12 +1219,16 @@ function App() {
           window.toast('Lokasi kucing belum tersedia.')
           return
         }
+        if (state.trackerRole !== 'monitor') {
+          window.toast('Navigasi tersedia dalam Mode Pemantau.')
+          return
+        }
         if (state.trackerNavigationActive) return
         if (!state.st[1]) {
           window.toast('Aktifkan Izin lokasi di Profil untuk memulai navigasi.')
           return
         }
-        trackerNavigationCatCode = state.cats[state.cur]?.catCode ?? ''
+        trackerNavigationCatId = getSelectedTrackerCat()?.trackingId ?? ''
         if (!navigator.geolocation) {
           state.trackerNavigationError = 'GPS tidak didukung perangkat ini.'
           state.trackerNavigationActive = false
@@ -1472,23 +1320,79 @@ function App() {
           return null
         }
       }
-      const trackerDayRange = (days = 1) => {
-        const end = new Date()
-        end.setHours(0, 0, 0, 0)
-        end.setDate(end.getDate() + 1)
-        const start = new Date(end)
-        start.setDate(start.getDate() - days)
-        return { start: start.toISOString(), end: end.toISOString() }
-      }
       const stopTrackerRealtime = () => {
         const channel = trackerRealtimeChannel
         trackerRealtimeChannel = undefined
         trackerRealtimeKey = ''
-        if (channel) void removeTrackerLocationsSubscription(channel).catch(showError)
+        if (channel) void removeCatLocationsSubscription(channel).catch(showError)
       }
-      const syncCatCodeTracking = (cat) => {
-        const catCode = cat.catCode
-        const key = `${activeUser.id}:${catCode}`
+      const getSelectedTrackerCat = () => {
+        const cats = state.cats ?? []
+        const selected =
+          cats.find((cat) => cat.trackingId === state.trackerSelectedCatId) ??
+          cats[state.cur] ??
+          cats[0]
+        if (selected) state.trackerSelectedCatId = selected.trackingId
+        return selected
+      }
+      const normalizeTrackerLocation = (row) => ({
+        ...row,
+        latitude: Number(row.latitude),
+        longitude: Number(row.longitude),
+        accuracy: Number(row.accuracy),
+        battery_percent: row.battery_percent == null ? null : Number(row.battery_percent),
+        altitude: row.altitude == null ? null : Number(row.altitude),
+        speed: row.speed == null ? null : Number(row.speed),
+        heading: row.heading == null ? null : Number(row.heading),
+      })
+      const acceptTrackerLocation = (row, catId) => {
+        if (
+          !row?.id ||
+          row.cat_id !== catId ||
+          !Number.isFinite(Date.parse(row.created_at)) ||
+          !validNavigationPoint(row)
+        ) return
+        const point = normalizeTrackerLocation(row)
+        const existing = state.trackedHistory ?? []
+        if (existing.some((entry) => entry.id === point.id)) return
+        evaluateTrackedPoint(point)
+        state.trackedHistory = [point, ...existing]
+          .sort((first, second) => Date.parse(second.created_at) - Date.parse(first.created_at))
+          .slice(0, 100)
+        state.trackerReportHistory = [point, ...(state.trackerReportHistory ?? [])]
+          .filter((entry, index, history) => history.findIndex((item) => item.id === entry.id) === index)
+          .sort((first, second) => Date.parse(second.created_at) - Date.parse(first.created_at))
+          .slice(0, 1000)
+        const rowTimestamp = Date.parse(point.created_at)
+        if (!state.trackedPosition || rowTimestamp >= (state.lastLocationTimestamp ?? 0)) {
+          state.trackedPosition = point
+          state.lastLocationTimestamp = rowTimestamp
+        }
+        state.trackerStatus = 'Online · Live GPS · Baru saja'
+        state.now = Date.now()
+        if (isReady) window.R()
+      }
+      const stopTrackerTransmitter = () => {
+        if (trackerTransmitterWatchId !== undefined && navigator.geolocation) {
+          navigator.geolocation.clearWatch(trackerTransmitterWatchId)
+          trackerTransmitterWatchId = undefined
+        }
+        window.clearInterval(trackerTransmitterInterval)
+        trackerTransmitterInterval = undefined
+        trackerTransmitterPoint = undefined
+        trackerTransmitterOrigin = undefined
+        trackerTransmitterCatId = ''
+        trackerTransmitterUserId = ''
+        trackerSimulationStep = 0
+        trackerTransmitterGeneration += 1
+        trackerTransmitterInFlight = false
+        state.trackerTransmitting = false
+        state.trackerSimulation = false
+        state.trackerTransmitError = ''
+      }
+      const syncCatTracking = (cat) => {
+        const catId = cat.trackingId
+        const key = `${activeUser.id}:${catId}`
         if (trackerMonitorKey !== key) {
           trackerMonitorKey = key
           trackerStartedAt = Date.now()
@@ -1513,84 +1417,74 @@ function App() {
           trackerRealtimeKey = key
           window.clearInterval(trackerHistoryInterval)
           trackerHistoryInterval = undefined
-          const receivePoint = (row) => {
-            if (trackerRealtimeKey !== key || row.tracker_code !== catCode) return
-            if (state.trackedHistory.some((point) => point.id === row.id)) return
-            evaluateTrackedPoint(row)
-            const rowTimestamp = Date.parse(row.created_at)
-            if (
-              !state.trackedPosition ||
-              rowTimestamp >= (state.lastLocationTimestamp ?? Date.parse(state.trackedPosition.created_at))
-            ) {
-              state.trackedPosition = row
-              state.lastLocationTimestamp = rowTimestamp
-            }
-            state.trackedHistory = [row, ...state.trackedHistory].slice(0, 100)
-            if (state.sub[2] === 3) {
-              state.trackerReportHistory = [row, ...state.trackerReportHistory]
-                .filter((point, index, history) => history.findIndex((entry) => entry.id === point.id) === index)
-                .slice(0, 1000)
-            }
-            state.trackerStatus = `Kalung online · pembaruan ${new Date(row.created_at).toLocaleTimeString('id-ID')}.`
-            window.R()
-          }
-          const receiveLivePoint = (row) => {
-            if (trackerRealtimeKey !== key || row.tracker_code !== catCode) return
-            const rowTimestamp = Date.parse(row.created_at)
-            if (
-              !Number.isFinite(rowTimestamp) ||
-              rowTimestamp <= (state.lastLocationTimestamp ?? 0)
-            ) {
-              return
-            }
-            evaluateTrackedPoint(row)
-            state.trackedPosition = row
-            state.lastLocationTimestamp = rowTimestamp
-            state.trackerStatus = `Kalung online · pembaruan ${new Date(rowTimestamp).toLocaleTimeString('id-ID')}.`
-            window.R()
-          }
           const loadLatest = () => {
-            void loadLatestCatTrackerLocation(activeUser.id, catCode)
+            void loadLatestCatLocation(activeUser.id, catId)
               .then((row) => {
                 if (trackerRealtimeKey !== key) return
                 if (!row) {
-                  if (!state.trackedPosition) state.trackerStatus = `Menunggu sinyal dari ID ${catCode}.`
+                  if (!state.trackedPosition) state.trackerStatus = 'Menunggu Sinyal'
                   window.R()
                   return
                 }
-                const rowTimestamp = Date.parse(row.created_at)
-                if (
-                  Number.isFinite(rowTimestamp) &&
-                  rowTimestamp > (state.lastLocationTimestamp ?? 0)
-                ) {
-                  evaluateTrackedPoint(row)
-                  state.trackedPosition = row
-                  state.lastLocationTimestamp = rowTimestamp
-                  state.trackerStatus = `Kalung online · pembaruan ${new Date(rowTimestamp).toLocaleTimeString('id-ID')}.`
-                  window.R()
-                }
+                acceptTrackerLocation(row, catId)
               })
               .catch((error) => {
                 if (trackerRealtimeKey !== key) return
-                state.trackerStatus =
-                  error instanceof Error ? `Gagal membaca lokasi: ${error.message}` : 'Gagal membaca lokasi.'
+                state.trackerStatus = error instanceof Error
+                  ? `Gagal membaca lokasi: ${error.message}`
+                  : 'Gagal membaca lokasi.'
                 showError(error)
                 window.R()
               })
           }
+          void loadCatLocationHistory(activeUser.id, catId, 1000)
+            .then((rows) => {
+              if (trackerRealtimeKey !== key) return
+              const points = [...rows.map(normalizeTrackerLocation), ...(state.trackedHistory ?? [])]
+                .filter((point, index, history) =>
+                  history.findIndex((entry) => entry.id === point.id) === index,
+                )
+                .sort((first, second) => Date.parse(second.created_at) - Date.parse(first.created_at))
+                .slice(0, 1000)
+              state.trackedHistory = points.slice(0, 100)
+              state.trackerReportHistory = points
+              const latest = points[0]
+              if (latest) {
+                state.trackedPosition = latest
+                state.lastLocationTimestamp = Date.parse(latest.created_at)
+                state.trackerStatus = Date.now() - state.lastLocationTimestamp < 30000
+                  ? 'Online · Live GPS · Baru saja'
+                  : 'Menunggu Sinyal'
+              } else {
+                state.trackerStatus = 'Menunggu Sinyal'
+              }
+              window.R()
+            })
+            .catch((error) => {
+              if (trackerRealtimeKey !== key) return
+              state.trackerStatus = error instanceof Error
+                ? `Gagal membaca riwayat: ${error.message}`
+                : 'Gagal membaca riwayat lokasi.'
+              showError(error)
+              window.R()
+            })
           loadLatest()
-          trackerHistoryInterval = window.setInterval(loadLatest, 3000)
-          void subscribeToTrackerLocations(
-            catCode,
-            receivePoint,
+          trackerHistoryInterval = window.setInterval(loadLatest, 5000)
+          void subscribeToCatLocations(
+            catId,
+            (row) => {
+              if (trackerRealtimeKey === key) acceptTrackerLocation(row, catId)
+            },
             (status, error) => {
               if (trackerRealtimeKey !== key) return
               if (status === 'SUBSCRIBED') {
                 window.clearInterval(trackerHistoryInterval)
                 trackerHistoryInterval = undefined
                 state.trackerStatus = state.trackedPosition
-                  ? `Kalung online · pembaruan ${new Date(state.trackedPosition.created_at).toLocaleTimeString('id-ID')}.`
-                  : `Realtime aktif · menunggu sinyal dari ID ${catCode}.`
+                  ? Date.now() - Date.parse(state.trackedPosition.created_at) < 30000
+                    ? 'Online · Live GPS · Baru saja'
+                    : 'Menunggu Sinyal'
+                  : 'Menunggu Sinyal'
                 window.R()
               } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
                 if (trackerHistoryInterval === undefined) {
@@ -1604,11 +1498,10 @@ function App() {
                 window.R()
               }
             },
-            receiveLivePoint,
           )
             .then((channel) => {
               if (trackerRealtimeKey !== key) {
-                void removeTrackerLocationsSubscription(channel).catch(showError)
+                void removeCatLocationsSubscription(channel).catch(showError)
                 return
               }
               trackerRealtimeChannel = channel
@@ -1632,8 +1525,12 @@ function App() {
           trackerHistoryKey !== historyRequestKey
         ) {
           trackerHistoryKey = historyRequestKey
-          const { start, end } = trackerDayRange(historyView === 'week' ? 7 : 1)
-          void loadTodayCatTrackerLocations(activeUser.id, catCode, start, end)
+          const end = new Date()
+          end.setHours(23, 59, 59, 999)
+          const start = new Date(end)
+          start.setDate(start.getDate() - (historyView === 'week' ? 6 : 0))
+          start.setHours(0, 0, 0, 0)
+          void loadCatLocationHistory(activeUser.id, catId, 1000)
             .then((rows) => {
               if (trackerRealtimeKey !== key) return
               const mergeHistory = (loaded, realtime, limit) => {
@@ -1643,10 +1540,18 @@ function App() {
                   .sort((first, second) => Date.parse(second.created_at) - Date.parse(first.created_at))
                   .slice(0, limit)
               }
+              const periodRows = rows.filter((point) => {
+                const timestamp = Date.parse(point.created_at)
+                return timestamp >= start.getTime() && timestamp <= end.getTime()
+              }).map(normalizeTrackerLocation)
               if (historyView === 'week') {
-                state.trackerReportHistory = mergeHistory(rows, state.trackerReportHistory, 1000)
+                state.trackerReportHistory = mergeHistory(
+                  periodRows,
+                  state.trackerReportHistory,
+                  1000,
+                )
               } else {
-                state.trackedHistory = mergeHistory(rows, state.trackedHistory, 100)
+                state.trackedHistory = mergeHistory(periodRows, state.trackedHistory, 100)
               }
               window.R()
             })
@@ -1657,9 +1562,26 @@ function App() {
         }
       }
       const syncTrackingData = () => {
-        const cat = state.cats[state.cur]
-        if (activeUser && isReady && cat?.catCode) {
-          syncCatCodeTracking(cat)
+        const cat = getSelectedTrackerCat()
+        if (
+          state.trackerTransmitting &&
+          (!cat?.trackingId || cat.trackingId !== trackerTransmitterCatId)
+        ) {
+          stopTrackerTransmitter()
+        }
+        if (activeUser && isReady && cat?.trackingId && trackerNowInterval === undefined) {
+          trackerNowInterval = window.setInterval(() => {
+            state.now = Date.now()
+            if (state.tab === 2 && state.sub[2] === 0) window.R()
+          }, 2000)
+        }
+        if (
+          activeUser &&
+          isReady &&
+          cat?.trackingId &&
+          state.trackerRole !== 'transmitter'
+        ) {
+          syncCatTracking(cat)
           return
         }
         trackerMonitorKey = ''
@@ -1668,9 +1590,163 @@ function App() {
         trackerHistoryInterval = undefined
         window.clearInterval(trackerMonitorInterval)
         trackerMonitorInterval = undefined
-        window.clearInterval(trackerNowInterval)
-        trackerNowInterval = undefined
         stopTrackerRealtime()
+        if (!activeUser || !isReady || !cat?.trackingId) {
+          window.clearInterval(trackerNowInterval)
+          trackerNowInterval = undefined
+        }
+      }
+      const sendTrackerTransmitterPoint = async () => {
+        if (
+          trackerTransmitterInFlight ||
+          !trackerTransmitterPoint ||
+          !trackerTransmitterCatId ||
+          !trackerTransmitterUserId ||
+          !state.trackerTransmitting
+        ) return
+        const generation = trackerTransmitterGeneration
+        trackerTransmitterInFlight = true
+        try {
+          const batteryPercent = await readBatteryPercent()
+          if (generation !== trackerTransmitterGeneration) return
+          const point = {
+            ...trackerTransmitterPoint,
+            batteryPercent,
+          }
+          const row = await insertCatLocation(
+            trackerTransmitterUserId,
+            trackerTransmitterCatId,
+            point,
+          )
+          if (generation !== trackerTransmitterGeneration) return
+          if (
+            !state.trackerTransmitting ||
+            state.trackerSelectedCatId !== trackerTransmitterCatId
+          ) return
+          state.trackerPackageCount = Number(state.trackerPackageCount || 0) + 1
+          state.trackerLastPacketAt = row.created_at
+          state.trackerTransmitError = ''
+          acceptTrackerLocation(row, trackerTransmitterCatId)
+          window.R()
+        } catch (error) {
+          if (generation !== trackerTransmitterGeneration) return
+          const message = error instanceof Error ? error.message : 'Paket GPS gagal dikirim.'
+          if (state.trackerTransmitError !== message) showError(error)
+          state.trackerTransmitError = message
+          state.trackerStatus = `Gagal mengirim GPS: ${message}`
+          window.R()
+        } finally {
+          if (generation === trackerTransmitterGeneration) {
+            trackerTransmitterInFlight = false
+          }
+        }
+      }
+      const startTrackerTransmitter = (cat) => {
+        if (!activeUser || !isReady || !cat?.trackingId) {
+          window.toast('Masuk dan pilih profil kucing untuk mulai memancarkan GPS.')
+          return
+        }
+        if (!navigator.geolocation) {
+          window.toast('Perangkat ini tidak mendukung GPS.')
+          return
+        }
+        if (
+          !window.isSecureContext &&
+          !['localhost', '127.0.0.1'].includes(window.location.hostname)
+        ) {
+          window.toast('GPS pada browser memerlukan koneksi HTTPS.')
+          return
+        }
+        stopTrackerTransmitter()
+        state.trackerRole = 'transmitter'
+        state.trackerSelectedCatId = cat.trackingId
+        state.trackerPackageCount = 0
+        state.trackerLastPacketAt = null
+        trackerTransmitterCatId = cat.trackingId
+        trackerTransmitterUserId = activeUser.id
+        state.trackerTransmitting = true
+        state.trackerTransmitError = ''
+        window.R()
+        try {
+          trackerTransmitterWatchId = navigator.geolocation.watchPosition(
+            (position) => {
+              if (!state.trackerTransmitting) return
+              if (!state.trackerSimulation) {
+                trackerTransmitterPoint = {
+                  latitude: position.coords.latitude,
+                  longitude: position.coords.longitude,
+                  accuracy: position.coords.accuracy,
+                  altitude: position.coords.altitude,
+                  speed: position.coords.speed,
+                  heading: position.coords.heading,
+                }
+                if (!trackerTransmitterInterval) {
+                  void sendTrackerTransmitterPoint()
+                  trackerTransmitterInterval = window.setInterval(() => {
+                    if (state.trackerSimulation && trackerTransmitterOrigin) {
+                      trackerSimulationStep += 1
+                      const angle = trackerSimulationStep * 0.65
+                      const latitudeOffset = Math.sin(angle) * 0.00012
+                      const longitudeScale = Math.max(
+                        0.2,
+                        Math.cos((trackerTransmitterOrigin.latitude * Math.PI) / 180),
+                      )
+                      const longitudeOffset =
+                        (Math.cos(angle) * 0.00012) / longitudeScale
+                      trackerTransmitterPoint = {
+                        ...trackerTransmitterOrigin,
+                        latitude: trackerTransmitterOrigin.latitude + latitudeOffset,
+                        longitude: trackerTransmitterOrigin.longitude + longitudeOffset,
+                        accuracy: trackerTransmitterOrigin.accuracy ?? 5,
+                        speed: 1.2,
+                        heading: ((angle * 180) / Math.PI) % 360,
+                      }
+                    }
+                    void sendTrackerTransmitterPoint()
+                  }, 4000)
+                }
+              }
+              if (state.tab === 2 && state.sub[2] === 0) window.R()
+            },
+            (error) => {
+              const message = error.code === 1
+                ? 'Izin GPS ditolak. Aktifkan izin lokasi untuk KucingKu.'
+                : 'GPS belum memberi lokasi. Periksa layanan lokasi lalu coba lagi.'
+              stopTrackerTransmitter()
+              state.trackerTransmitError = message
+              state.trackerStatus = message
+              window.R()
+            },
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+          )
+        } catch (error) {
+          stopTrackerTransmitter()
+          state.trackerTransmitError = error instanceof Error
+            ? error.message
+            : 'GPS tidak dapat dimulai.'
+          showError(error)
+          window.R()
+        }
+      }
+      const toggleTrackerSimulation = () => {
+        if (!state.trackerTransmitting) {
+          window.toast('Mulai pancarkan GPS dan tunggu lokasi pertama sebelum simulasi.')
+          return
+        }
+        if (state.trackerSimulation) {
+          state.trackerSimulation = false
+          trackerTransmitterOrigin = undefined
+          trackerSimulationStep = 0
+        } else {
+          if (!trackerTransmitterPoint) {
+            window.toast('Menunggu lokasi GPS awal untuk titik simulasi.')
+            return
+          }
+          trackerTransmitterOrigin = { ...trackerTransmitterPoint }
+          trackerSimulationStep = 0
+          state.trackerSimulation = true
+        }
+        window.R()
       }
       const updateLocation = (position) => {
         const point = {
@@ -1767,9 +1843,6 @@ function App() {
       let clinicRouteRequestId = 0
       let clinicViewActive = false
       let clinicPlaces = []
-      let activeLocationLabel = ''
-      let activeLocationCity = ''
-      let clinicCache = null
       let lastClinicFetchCenter = null
       let lastClinicFetchSource = ''
       const cancelClinicRequest = () => {
@@ -1795,642 +1868,45 @@ function App() {
         state.clinicSuggestions = []
         state.clinicSuggestionsLoading = false
       }
-      const readServiceJson = async (response, serviceName) => {
-        try {
-          return await response.json()
-        } catch {
-          throw new Error(`${serviceName} tidak mengembalikan data JSON yang valid.`)
-        }
-      }
-      const fetchClinicJson = async (url, signal, serviceName, options = {}, timeoutMs = 7000) => {
-        const requestController = new AbortController()
-        const abortRequest = () => requestController.abort()
-        signal.addEventListener('abort', abortRequest, { once: true })
-        const timeout = window.setTimeout(abortRequest, timeoutMs)
-        try {
-          const response = await fetch(url, { ...options, signal: requestController.signal })
-          if (!response.ok) throw new Error(`${serviceName} merespons HTTP ${response.status}.`)
-          return await readServiceJson(response, serviceName)
-        } catch (error) {
-          if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-          if (requestController.signal.aborted) {
-            throw new Error(`Waktu permintaan ${serviceName} habis.`)
-          }
-          throw error
-        } finally {
-          window.clearTimeout(timeout)
-          signal.removeEventListener('abort', abortRequest)
-        }
-      }
-      const clinicSearchRadiusKm = 30
-      const clinicPhotonRadiusKm = 35
-      const indonesiaBounds = {
-        minLatitude: -11.5,
-        maxLatitude: 6.5,
-        minLongitude: 94.5,
-        maxLongitude: 141.5,
-      }
+      const clinicSearchRadiusKm = 3
+      const indonesiaBounds = { minLatitude: -11.5, maxLatitude: 6.5, minLongitude: 94.5, maxLongitude: 141.5 }
       const isIndonesiaCoordinate = (latitude, longitude) =>
-        latitude >= indonesiaBounds.minLatitude &&
-        latitude <= indonesiaBounds.maxLatitude &&
-        longitude >= indonesiaBounds.minLongitude &&
-        longitude <= indonesiaBounds.maxLongitude
-      const normalizeClinicLocationQuery = (query) => {
-        const cleaned = String(query ?? '').trim()
-        const alias = cleaned.toLocaleLowerCase('id-ID').replace(/[.,]+$/g, '')
-        const cityAliases = {
-          solo: 'Surakarta, Jawa Tengah, Indonesia',
-          jogja: 'Yogyakarta, Indonesia',
-          yogya: 'Yogyakarta, Indonesia',
-          sby: 'Surabaya, Indonesia',
-          jkt: 'Jakarta, Indonesia',
-          bdg: 'Bandung, Indonesia',
-          mlg: 'Malang, Indonesia',
-        }
-        if (Object.prototype.hasOwnProperty.call(cityAliases, alias)) {
-          return cityAliases[alias]
-        }
-        return /(?:,\s*)?indonesia\s*$/i.test(cleaned)
-          ? cleaned
-          : `${cleaned}, Indonesia`
-      }
-      const clinicLocationPresets = {
-        mojokerto: {
-          latitude: -7.4722,
-          longitude: 112.4336,
-          label: 'Kota Mojokerto, Jawa Timur, Indonesia',
-        },
-        'kota mojokerto': {
-          latitude: -7.4722,
-          longitude: 112.4336,
-          label: 'Kota Mojokerto, Jawa Timur, Indonesia',
-        },
-        'kabupaten mojokerto': {
-          latitude: -7.5198,
-          longitude: 112.5537,
-          label: 'Kabupaten Mojokerto, Jawa Timur, Indonesia',
-        },
-        solo: {
-          latitude: -7.5755,
-          longitude: 110.8243,
-          label: 'Kota Surakarta, Jawa Tengah, Indonesia',
-        },
-        surakarta: {
-          latitude: -7.5755,
-          longitude: 110.8243,
-          label: 'Kota Surakarta, Jawa Tengah, Indonesia',
-        },
-        nganjuk: {
-          latitude: -7.6051,
-          longitude: 111.9035,
-          label: 'Nganjuk, Jawa Timur, Indonesia',
-        },
-        sidoarjo: {
-          latitude: -7.4478,
-          longitude: 112.7183,
-          label: 'Sidoarjo, Jawa Timur, Indonesia',
-        },
-        'kabupaten sidoarjo': {
-          latitude: -7.4478,
-          longitude: 112.7183,
-          label: 'Kabupaten Sidoarjo, Jawa Timur, Indonesia',
-        },
-        malang: {
-          latitude: -7.9666,
-          longitude: 112.6326,
-          label: 'Kota Malang, Jawa Timur, Indonesia',
-        },
-        'kabupaten malang': {
-          latitude: -8.1327,
-          longitude: 112.5727,
-          label: 'Kabupaten Malang, Jawa Timur, Indonesia',
-        },
-        surabaya: {
-          latitude: -7.2575,
-          longitude: 112.7521,
-          label: 'Kota Surabaya, Jawa Timur, Indonesia',
-        },
-        yogyakarta: {
-          latitude: -7.7956,
-          longitude: 110.3695,
-          label: 'Kota Yogyakarta, Indonesia',
-        },
-        jogja: {
-          latitude: -7.7956,
-          longitude: 110.3695,
-          label: 'Kota Yogyakarta, Indonesia',
-        },
-        yogya: {
-          latitude: -7.7956,
-          longitude: 110.3695,
-          label: 'Kota Yogyakarta, Indonesia',
-        },
-        jakarta: {
-          latitude: -6.2088,
-          longitude: 106.8456,
-          label: 'Kota Jakarta, Indonesia',
-        },
-        bandung: {
-          latitude: -6.9175,
-          longitude: 107.6191,
-          label: 'Kota Bandung, Jawa Barat, Indonesia',
-        },
-        bogor: {
-          latitude: -6.5971,
-          longitude: 106.806,
-          label: 'Kota Bogor, Jawa Barat, Indonesia',
-        },
-        depok: {
-          latitude: -6.4025,
-          longitude: 106.7942,
-          label: 'Kota Depok, Jawa Barat, Indonesia',
-        },
-        tangerang: {
-          latitude: -6.1783,
-          longitude: 106.6319,
-          label: 'Kota Tangerang, Banten, Indonesia',
-        },
-        bekasi: {
-          latitude: -6.2383,
-          longitude: 106.9756,
-          label: 'Kota Bekasi, Jawa Barat, Indonesia',
-        },
-        semarang: {
-          latitude: -6.9667,
-          longitude: 110.4167,
-          label: 'Kota Semarang, Jawa Tengah, Indonesia',
-        },
-        denpasar: {
-          latitude: -8.6705,
-          longitude: 115.2126,
-          label: 'Kota Denpasar, Bali, Indonesia',
-        },
-        medan: {
-          latitude: -3.5952,
-          longitude: 98.6722,
-          label: 'Kota Medan, Sumatera Utara, Indonesia',
-        },
-        makassar: {
-          latitude: -5.1477,
-          longitude: 119.4327,
-          label: 'Kota Makassar, Sulawesi Selatan, Indonesia',
-        },
-        kediri: {
-          latitude: -7.848,
-          longitude: 112.0178,
-          label: 'Kota Kediri, Jawa Timur, Indonesia',
-        },
-        jombang: {
-          latitude: -7.545,
-          longitude: 112.2331,
-          label: 'Jombang, Jawa Timur, Indonesia',
-        },
-        madiun: {
-          latitude: -7.6298,
-          longitude: 111.5137,
-          label: 'Kota Madiun, Jawa Timur, Indonesia',
-        },
-        pasuruan: {
-          latitude: -7.6453,
-          longitude: 112.9075,
-          label: 'Kota Pasuruan, Jawa Timur, Indonesia',
-        },
-        probolinggo: {
-          latitude: -7.7764,
-          longitude: 113.2037,
-          label: 'Kota Probolinggo, Jawa Timur, Indonesia',
-        },
-        banyuwangi: {
-          latitude: -8.2191,
-          longitude: 114.3691,
-          label: 'Banyuwangi, Jawa Timur, Indonesia',
-        },
-        gresik: {
-          latitude: -7.1568,
-          longitude: 112.6555,
-          label: 'Gresik, Jawa Timur, Indonesia',
-        },
-        'kabupaten gresik': {
-          latitude: -7.1568,
-          longitude: 112.6555,
-          label: 'Kabupaten Gresik, Jawa Timur, Indonesia',
-        },
-        lamongan: {
-          latitude: -7.1167,
-          longitude: 112.4167,
-          label: 'Lamongan, Jawa Timur, Indonesia',
-        },
-        'kabupaten lamongan': {
-          latitude: -7.1167,
-          longitude: 112.4167,
-          label: 'Lamongan, Jawa Timur, Indonesia',
-        },
-        tuban: {
-          latitude: -6.895,
-          longitude: 112.0646,
-          label: 'Tuban, Jawa Timur, Indonesia',
-        },
-        bojonegoro: {
-          latitude: -7.1502,
-          longitude: 111.8817,
-          label: 'Bojonegoro, Jawa Timur, Indonesia',
-        },
-      }
-      const normalizeClinicPresetKey = (query) =>
-        String(query ?? '')
-          .toLocaleLowerCase('id-ID')
-          .replace(/\b(?:indonesia|jawa timur|jawa tengah|jawa barat|bali|banten|sumatera utara|sulawesi selatan|dki jakarta|daerah istimewa yogyakarta)\b/g, ' ')
-          .replace(/^kab\.?\s+/i, 'kabupaten ')
-          .replace(/^kota\s+/i, '')
-          .replace(/[^a-z0-9 ]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      const getClinicLocationPreset = (query) =>
-        clinicLocationPresets[normalizeClinicPresetKey(query)]
-      const getClinicLocationPresetMatches = (query) => {
-        const key = normalizeClinicPresetKey(query)
-        if (key.length < 3) return []
-        const suggestions = []
-        const seenCoordinates = new Set()
-        for (const [alias, preset] of Object.entries(clinicLocationPresets)) {
-          if (!normalizeClinicPresetKey(alias).startsWith(key)) continue
-          const coordinateKey = `${preset.latitude},${preset.longitude}`
-          if (seenCoordinates.has(coordinateKey)) continue
-          seenCoordinates.add(coordinateKey)
-          suggestions.push({
-            id: `preset/${coordinateKey}`,
-            label: preset.label,
-            cityName: preset.label.replace(/^(?:Kota|Kabupaten)\s+/i, '').split(',')[0].trim(),
-            detail: 'Pusat kota · Indonesia',
-            latitude: preset.latitude,
-            longitude: preset.longitude,
-            placeType: 'city',
-            population: 0,
-          })
-        }
-        return suggestions
-      }
-      const findClinicPresetInQuery = (query) => {
-        const normalized = normalizeClinicPresetKey(query)
-        if (!normalized) return null
-        const uniquePresets = new Map()
-        for (const preset of Object.values(clinicLocationPresets)) {
-          uniquePresets.set(`${preset.latitude},${preset.longitude}`, preset)
-        }
-        return [...uniquePresets.values()]
-          .sort((first, second) => second.label.length - first.label.length)
-          .find((preset) => {
-            const cityName = normalizeClinicPresetKey(
-              preset.label.split(',')[0].replace(/^(?:Kota|Kabupaten)\s+/i, ''),
-            )
-            return cityName && new RegExp(`(^| )${cityName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($| )`).test(normalized)
-          }) ?? null
-      }
-      const clinicLocationTypePriority = (placeType, query = '') => {
-        const type = String(placeType ?? '').toLocaleLowerCase('id-ID')
-        const queryLooksLikeStreet = /\b(jalan|jl\.?|street|road|gang|gg\.?|lorong)\b/i.test(query)
-        if (queryLooksLikeStreet) {
-          if (type === 'road' || type === 'street') return 0
-          if (type === 'city') return 2
-          if (type === 'town') return 3
-        }
-        if (type === 'city') return 0
-        if (type === 'town') return 1
-        if (type === 'municipality') return 2
-        if (type === 'county') return 3
-        if (type === 'suburb') return 4
-        if (type === 'district') return 5
-        if (type === 'road' || type === 'street') return 6
-        if (type === 'village') return 8
-        return 7
-      }
-      const addPhotonIndonesiaBounds = (url) => {
-        url.searchParams.set('bbox', '94.5,-11.5,141.5,6.5')
-      }
-      const clinicSuggestionLabel = (properties, fallback = '') =>
-        [
-          properties.name,
-          properties.street
-            ? [properties.housenumber, properties.street].filter(Boolean).join(' ')
-            : '',
-          properties.district || properties.suburb,
-          properties.city || properties.locality,
-          properties.state,
-        ]
-          .filter((part, index, parts) => part && parts.indexOf(part) === index)
-          .join(', ') || fallback
-      const clinicCityName = (properties, fallback) =>
-        String(
-          properties.city ||
-            properties.town ||
-            properties.municipality ||
-            properties.county ||
-            properties.locality ||
-            properties.name ||
-            fallback,
-        )
-        .replace(/^(?:Kota|Kabupaten)\s+/i, '')
-          .split(',')[0]
-          .trim()
+        latitude >= indonesiaBounds.minLatitude && latitude <= indonesiaBounds.maxLatitude &&
+        longitude >= indonesiaBounds.minLongitude && longitude <= indonesiaBounds.maxLongitude
       const fetchClinicSuggestions = async (query, signal) => {
-        const presetSuggestions = getClinicLocationPresetMatches(query)
-        const normalizedQuery = normalizeClinicLocationQuery(query)
-        const photonRequest = async () => {
-          const url = new URL('https://photon.komoot.io/api/')
-          url.searchParams.set('q', normalizedQuery)
-          url.searchParams.set('limit', '10')
-          url.searchParams.set('lang', 'id')
-          addPhotonIndonesiaBounds(url)
-          const data = await fetchClinicJson(url, signal, 'Photon')
-          return (data.features ?? [])
-            .map((feature, index) => {
-              const coordinates = feature.geometry?.coordinates
-              const longitude = Number(coordinates?.[0])
-              const latitude = Number(coordinates?.[1])
-              if (
-                !Number.isFinite(latitude) ||
-                !Number.isFinite(longitude) ||
-                !isIndonesiaCoordinate(latitude, longitude)
-              ) return null
-              const properties = feature.properties ?? {}
-              return {
-                id: properties.osm_id
-                  ? `${properties.osm_type ?? 'osm'}/${properties.osm_id}`
-                  : `photon/${index}/${latitude}/${longitude}`,
-                label: clinicSuggestionLabel(properties, normalizedQuery),
-                cityName: clinicCityName(properties, query),
-                detail: [properties.type, properties.city, properties.state]
-                  .filter(Boolean)
-                  .join(' · '),
-                latitude,
-                longitude,
-                population: Number(properties.population ?? properties.extratags?.population) || 0,
-                placeType:
-                  properties.place_type ||
-                  properties.type ||
-                  properties.osm_value ||
-                  properties.osm_key,
-              }
-            })
-            .filter(Boolean)
-            .sort(
-              (first, second) =>
-                clinicLocationTypePriority(first.placeType, query) -
-                  clinicLocationTypePriority(second.placeType, query) ||
-                second.population - first.population,
-            )
-        }
-        const nominatimRequest = async () => {
-          const url = new URL('https://nominatim.openstreetmap.org/search')
-          url.searchParams.set('format', 'jsonv2')
-          url.searchParams.set('countrycodes', 'id')
-          url.searchParams.set('limit', '10')
-          url.searchParams.set('addressdetails', '1')
-          url.searchParams.set('extratags', '1')
-          url.searchParams.set('q', normalizedQuery)
-          const results = await fetchClinicJson(
-            url,
-            signal,
-            'Nominatim OpenStreetMap',
-            { headers: { 'Accept-Language': 'id' } },
-          )
-          return results
-            .map((result, index) => {
-              const latitude = Number(result.lat)
-              const longitude = Number(result.lon)
-              if (
-                !Number.isFinite(latitude) ||
-                !Number.isFinite(longitude) ||
-                !isIndonesiaCoordinate(latitude, longitude)
-              ) return null
-              return {
-                id: result.osm_id
-                  ? `${result.osm_type ?? 'osm'}/${result.osm_id}`
-                  : `nominatim/${index}/${latitude}/${longitude}`,
-                label: result.display_name || result.name || query,
-                cityName: clinicCityName(result.address ?? {}, query),
-                detail: [result.type, result.class].filter(Boolean).join(' · '),
-                latitude,
-                longitude,
-                population:
-                  Number(result.extratags?.population) ||
-                  Math.round(Number(result.importance || 0) * 1000),
-                placeType:
-                  result.addresstype ||
-                  result.place_type ||
-                  result.type ||
-                  result.class,
-              }
-            })
-            .filter(Boolean)
-            .sort(
-              (first, second) =>
-                clinicLocationTypePriority(first.placeType, query) -
-                  clinicLocationTypePriority(second.placeType, query) ||
-                second.population - first.population,
-            )
-        }
-        const [photonResult, nominatimResult] = await Promise.allSettled([
-          photonRequest(),
-          nominatimRequest(),
-        ])
-        if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-        const providerErrors = [photonResult, nominatimResult]
-          .filter((result) => result.status === 'rejected')
-          .map((result) => result.reason)
-        const remoteSuggestions = [photonResult, nominatimResult]
-          .filter((result) => result.status === 'fulfilled')
-          .flatMap((result) => result.value)
-        if (!presetSuggestions.length && !remoteSuggestions.length && providerErrors.length) {
-          throw new Error(
-            providerErrors
-              .map((error) => (error instanceof Error ? error.message : 'Gagal mencari lokasi.'))
-              .join(' '),
-          )
-        }
-        const normalizeSuggestion = (label) =>
-          normalizeClinicPresetKey(label).replace(/^kabupaten\s+/, '')
-        const isUrbanSuggestion = (placeType) =>
-          ['city', 'town', 'municipality', 'county'].includes(
-            String(placeType ?? '').toLocaleLowerCase('id-ID'),
-          )
-        const merged = [...presetSuggestions]
-        for (const suggestion of remoteSuggestions.sort(
-          (first, second) =>
-            clinicLocationTypePriority(first.placeType, query) -
-              clinicLocationTypePriority(second.placeType, query) ||
-            second.population - first.population,
-        )) {
-          const cityKey = normalizeSuggestion(suggestion.cityName || suggestion.label)
-          const duplicate = merged.some((existing) => {
-            if (existing.id === suggestion.id) return true
-            const existingCityKey = normalizeSuggestion(existing.cityName || existing.label)
-            const isUrbanMatch =
-              isUrbanSuggestion(suggestion.placeType) &&
-              isUrbanSuggestion(existing.placeType) &&
-              cityKey &&
-              cityKey === existingCityKey
-            return isUrbanMatch || normalizeSuggestion(existing.label) === normalizeSuggestion(suggestion.label)
-          })
-          if (!duplicate) merged.push(suggestion)
-        }
-        return merged
+        const data = await requestPlacesProxy({ action: 'autocomplete', query }, signal)
+        return data.suggestions ?? []
       }
       const geocodeClinicQuery = async (query, signal) => {
-        const preset = getClinicLocationPreset(query)
-        if (preset) return preset
-        const biasPreset = findClinicPresetInQuery(query)
-        const normalizedQuery = normalizeClinicLocationQuery(query)
-        let photonError
+        const data = await requestPlacesProxy({ action: 'geocode', query }, signal)
+        if (!data.location) throw new Error('Lokasi tidak ditemukan di Indonesia.')
+        return data.location
+      }
+      const saveClinicSearchHistory = (location) => {
+        if (
+          !Number.isFinite(Number(location.latitude)) ||
+          !Number.isFinite(Number(location.longitude))
+        ) return
         try {
-          const url = new URL('https://photon.komoot.io/api/')
-          url.searchParams.set('q', normalizedQuery)
-          if (biasPreset) {
-            url.searchParams.set('lat', String(biasPreset.latitude))
-            url.searchParams.set('lon', String(biasPreset.longitude))
-          }
-          url.searchParams.set('limit', '10')
-          addPhotonIndonesiaBounds(url)
-          const data = await fetchClinicJson(url, signal, 'Photon')
-          const feature = data.features
-            ?.filter((candidate) => {
-              const coordinates = candidate.geometry?.coordinates
-              const candidateLatitude = Number(coordinates?.[1])
-              const candidateLongitude = Number(coordinates?.[0])
-              return (
-                isIndonesiaCoordinate(candidateLatitude, candidateLongitude) &&
-                (!biasPreset ||
-                  distanceMeters(biasPreset, {
-                    latitude: candidateLatitude,
-                    longitude: candidateLongitude,
-                  }) <= 80000)
-              )
-            })
-            .sort(
-              (first, second) => {
-                const firstCoordinates = first.geometry?.coordinates ?? []
-                const secondCoordinates = second.geometry?.coordinates ?? []
-                const typePriority =
-                  clinicLocationTypePriority(
-                    first.properties?.place_type || first.properties?.type,
-                    query,
-                  ) -
-                  clinicLocationTypePriority(
-                    second.properties?.place_type || second.properties?.type,
-                    query,
-                  )
-                if (typePriority) return typePriority
-                if (!biasPreset) return 0
-                return (
-                  distanceMeters(biasPreset, {
-                    latitude: Number(firstCoordinates[1]),
-                    longitude: Number(firstCoordinates[0]),
-                  }) -
-                  distanceMeters(biasPreset, {
-                    latitude: Number(secondCoordinates[1]),
-                    longitude: Number(secondCoordinates[0]),
-                  })
-                )
-              },
-            )[0]
-          const coordinates = feature?.geometry?.coordinates
-          const longitude = Number(coordinates?.[0])
-          const latitude = Number(coordinates?.[1])
-          if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-            return {
-              latitude,
-              longitude,
-              label: clinicSuggestionLabel(feature.properties ?? {}, normalizedQuery),
-              cityName: clinicCityName(feature.properties ?? {}, query),
-            }
-          }
-          photonError = new Error('Lokasi tidak ditemukan di Photon.')
-        } catch (error) {
-          if (signal.aborted || error.name === 'AbortError') throw error
-          photonError = error
-        }
-        try {
-          const url = new URL('https://nominatim.openstreetmap.org/search')
-          url.searchParams.set('format', 'jsonv2')
-          url.searchParams.set('countrycodes', 'id')
-          url.searchParams.set('limit', '5')
-          url.searchParams.set('addressdetails', '1')
-          if (biasPreset) {
-            const latitudeDelta = 0.8
-            const longitudeDelta =
-              latitudeDelta /
-              Math.max(Math.cos((biasPreset.latitude * Math.PI) / 180), 0.2)
-            url.searchParams.set(
-              'viewbox',
-              [
-                biasPreset.longitude - longitudeDelta,
-                biasPreset.latitude + latitudeDelta,
-                biasPreset.longitude + longitudeDelta,
-                biasPreset.latitude - latitudeDelta,
-              ].join(','),
-            )
-          }
-          url.searchParams.set('q', normalizedQuery)
-          const results = await fetchClinicJson(
-            url,
-            signal,
-            'Nominatim OpenStreetMap',
-            { headers: { 'Accept-Language': 'id' } },
+          const current = JSON.parse(
+            localStorage.getItem('kucingku.clinicSearchHistory') || '[]',
           )
-          const result = results
-            .filter((candidate) =>
-              isIndonesiaCoordinate(Number(candidate.lat), Number(candidate.lon)) &&
-              (!biasPreset ||
-                distanceMeters(biasPreset, {
-                  latitude: Number(candidate.lat),
-                  longitude: Number(candidate.lon),
-                }) <= 80000),
-            )
-            .sort(
-              (first, second) => {
-                const typePriority =
-                  clinicLocationTypePriority(
-                    first.addresstype || first.place_type || first.type || first.class,
-                    query,
-                  ) -
-                  clinicLocationTypePriority(
-                    second.addresstype || second.place_type || second.type || second.class,
-                    query,
-                  )
-                if (typePriority) return typePriority
-                if (!biasPreset) {
-                  return Number(second.importance || 0) - Number(first.importance || 0)
-                }
-                return (
-                  distanceMeters(biasPreset, {
-                    latitude: Number(first.lat),
-                    longitude: Number(first.lon),
-                  }) -
-                  distanceMeters(biasPreset, {
-                    latitude: Number(second.lat),
-                    longitude: Number(second.lon),
-                  })
-                )
-              },
-            )[0]
-          if (
-            result &&
-            Number.isFinite(Number(result.lat)) &&
-            Number.isFinite(Number(result.lon))
-          ) {
-            return {
-              latitude: Number(result.lat),
-              longitude: Number(result.lon),
-              label: result.display_name || result.name || query,
-              cityName: clinicCityName(result.address ?? {}, query),
-            }
+          const history = Array.isArray(current) ? current : []
+          const entry = {
+            id: location.id || `${location.latitude}/${location.longitude}`,
+            label: location.label,
+            detail: '',
+            cityName: location.cityName || location.label,
+            latitude: Number(location.latitude),
+            longitude: Number(location.longitude),
           }
-          throw new Error('Lokasi tidak ditemukan di Nominatim.')
+          const updated = [
+            entry,
+            ...history.filter((item) => item.id !== entry.id && item.label !== entry.label),
+          ].slice(0, 5)
+          localStorage.setItem('kucingku.clinicSearchHistory', JSON.stringify(updated))
         } catch (error) {
-          if (signal.aborted || error.name === 'AbortError') throw error
-          throw new Error(
-            `Lokasi tidak ditemukan. Photon: ${photonError instanceof Error ? photonError.message : 'gagal'}. Nominatim: ${error instanceof Error ? error.message : 'gagal'}.`,
-          )
+          console.warn('Riwayat pencarian Klinik tidak dapat disimpan.', error)
         }
       }
       const parseClinicPlace = (element, center) => {
@@ -2458,7 +1934,7 @@ function App() {
           tags['addr:street'] ||
           'Alamat tidak dicantumkan di OpenStreetMap'
         const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-        if (distanceKm > clinicSearchRadiusKm) return null
+        if (distanceKm > (Number(state.clinicRadiusKm) || clinicSearchRadiusKm)) return null
         const name = String(tags.name ?? '').trim()
         return {
           id: `${element.type}/${element.id}`,
@@ -2474,6 +1950,7 @@ function App() {
             ),
           address,
           phone: tags['contact:phone'] || tags.phone || tags['contact:mobile'] || '',
+          website: tags['contact:website'] || tags.website || '',
           openingHours: tags.opening_hours || '',
           openingStatus: clinicOpeningStatus(tags.opening_hours || ''),
           latitude,
@@ -2490,419 +1967,9 @@ function App() {
           .filter(
             (place) =>
               isValidPetPlace(place) &&
-              place.distanceKm <= clinicPhotonRadiusKm,
+              place.distanceKm <= (Number(state.clinicRadiusKm) || clinicSearchRadiusKm),
           )
           .sort((first, second) => first.distanceKm - second.distanceKm)
-      }
-      const curatedClinicsAt = (center) =>
-        CURATED_CLINIC_FALLBACK
-          .map((place) => ({
-            ...place,
-            distanceKm: distanceMeters(center, place) / 1000,
-            openingStatus: clinicOpeningStatus(place.openingHours),
-          }))
-          .filter(
-            (place) =>
-              isValidPetPlace(place) &&
-              place.distanceKm <= clinicSearchRadiusKm,
-          )
-      const clinicCacheDuration = 15 * 60 * 1000
-      const restoreClinicCache = (center, source) => {
-        if (!clinicCache || Date.now() - clinicCache.timestamp >= clinicCacheDuration) {
-          clinicCache = null
-          return false
-        }
-        if (distanceMeters(center, clinicCache.center) >= 300) return false
-        if (
-          source === 'manual' &&
-          clinicCache.locationLabel !== activeLocationLabel
-        ) return false
-        clinicPlaces = clinicCache.places
-        state.clinicCenter = center
-        state.clinicSearchCenter = center
-        sortClinicsFrom(center)
-        state.clinicsLoaded = true
-        state.clinicLoading = false
-        state.clinicError = ''
-        state.clinicErrorStage = ''
-        return true
-      }
-      const saveClinicCache = (center, places) => {
-        clinicCache = {
-          center: { latitude: center.latitude, longitude: center.longitude },
-          timestamp: Date.now(),
-          locationLabel: activeLocationLabel,
-          places,
-        }
-      }
-      const fetchOverpass = async (query, signal) => {
-        const endpoints = [
-          'https://overpass-api.de/api/interpreter',
-          'https://overpass.kumi.systems/api/interpreter',
-          'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-        ]
-        const requestControllers = []
-        const failures = []
-        let emptyResponses = 0
-        const attempts = endpoints.map((endpoint) => {
-          const requestController = new AbortController()
-          requestControllers.push(requestController)
-          const abortRequest = () => requestController.abort()
-          signal.addEventListener('abort', abortRequest, { once: true })
-          return (async () => {
-            const timeout = window.setTimeout(abortRequest, 14000)
-            try {
-              const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                  Accept: 'application/json',
-                  'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-                },
-                body: `data=${encodeURIComponent(query)}`,
-                signal: requestController.signal,
-              })
-              if (!response.ok) {
-                throw new Error(`Mirror Overpass merespons HTTP ${response.status}.`)
-              }
-              const data = await readServiceJson(response, 'Overpass OpenStreetMap')
-              if (!Array.isArray(data.elements)) {
-                throw new Error('Respons Overpass tidak berisi daftar tempat.')
-              }
-              if (!data.elements.length) {
-                emptyResponses += 1
-                throw new Error('Mirror Overpass tidak menemukan tempat di radius ini.')
-              }
-              return data
-            } catch (error) {
-              if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-              const failure = requestController.signal.aborted
-                ? new Error('Waktu permintaan mirror Overpass habis.')
-                : error
-              failures.push(failure)
-              throw failure
-            } finally {
-              window.clearTimeout(timeout)
-              signal.removeEventListener('abort', abortRequest)
-            }
-          })()
-        })
-        try {
-          return await Promise.any(attempts)
-        } catch {
-          if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-          if (emptyResponses) return { elements: [] }
-          throw new Error(
-            failures.map((error) => error.message).join(' · ') ||
-              'Semua mirror Overpass sementara tidak tersedia.',
-          )
-        } finally {
-          requestControllers.forEach((requestController) => requestController.abort())
-        }
-      }
-      const clinicOverpassQuery = (center) => {
-        const latitude = center.latitude.toFixed(6)
-        const longitude = center.longitude.toFixed(6)
-        const radiusMeters = clinicSearchRadiusKm * 1000
-        const namePattern =
-          '(pet|klinik\\s*hewan|dokter\\s*hewan|drh|vet|puskeswan|grooming|kucing|cat)'
-        return `[out:json][timeout:12];(nwr["amenity"~"veterinary|animal_boarding|animal_shelter",i](around:${radiusMeters},${latitude},${longitude});nwr["shop"~"pet|pet_grooming|pet_food",i](around:${radiusMeters},${latitude},${longitude});nwr["name"~"${namePattern}",i](around:${radiusMeters},${latitude},${longitude}););out center 100;`
-      }
-      const parsePhotonPlaces = (features, center) => {
-        const places = []
-        for (const feature of features) {
-          const coordinates = feature.geometry?.coordinates
-          const longitude = Number(coordinates?.[0])
-          const latitude = Number(coordinates?.[1])
-          if (
-            !Number.isFinite(latitude) ||
-            !Number.isFinite(longitude) ||
-            !isIndonesiaCoordinate(latitude, longitude)
-          ) continue
-          const properties = feature.properties ?? {}
-          const originalName = String(properties.name ?? '').trim()
-          const category = classifyAndValidatePlace({
-            ...properties,
-            name: originalName,
-          })
-          if (!category) continue
-          const emergency =
-            category === 'Klinik' &&
-            (properties.emergency === 'yes' || /emergency|darurat|24\s*jam|igd|siaga/i.test(originalName))
-          const displayCategory = emergency ? 'Darurat' : category
-          const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-          if (distanceKm > clinicPhotonRadiusKm) continue
-          const area = [properties.district, properties.city, properties.state].filter(Boolean).join(', ')
-          const name =
-            originalName ||
-            clinicFallbackName(displayCategory, properties.street, area, latitude, longitude)
-          const address = [
-            [properties.housenumber, properties.street].filter(Boolean).join(' '),
-            properties.district,
-            properties.city,
-            properties.state,
-            properties.postcode,
-          ]
-            .filter(Boolean)
-            .join(', ')
-          const osmId = properties.osm_id
-            ? `${properties.osm_type ?? 'osm'}/${properties.osm_id}`
-            : `${name.toLocaleLowerCase('id-ID')}/${latitude.toFixed(4)}/${longitude.toFixed(4)}`
-          places.push({
-            id: `photon/${osmId}`,
-            category: displayCategory,
-            name,
-            address: address || properties.name || 'Alamat tidak dicantumkan',
-            phone: properties.phone || properties['contact:phone'] || '',
-            openingHours: properties.opening_hours || '',
-            openingStatus: clinicOpeningStatus(properties.opening_hours || ''),
-            latitude,
-            longitude,
-            distanceKm,
-          })
-        }
-        return places
-      }
-      const fetchPhotonPlaces = async (center, signal) => {
-        const searches = [
-          'petshop',
-          'pet shop',
-          'klinik hewan',
-          'dokter hewan',
-          'grooming',
-          'kucing',
-        ]
-        const results = await Promise.allSettled(
-          searches.map(async (query) => {
-            const requestController = new AbortController()
-            const abortRequest = () => requestController.abort()
-            signal.addEventListener('abort', abortRequest, { once: true })
-            const timeout = window.setTimeout(abortRequest, 7000)
-            try {
-              const url = new URL('https://photon.komoot.io/api/')
-              url.searchParams.set('q', query)
-              url.searchParams.set('lat', String(center.latitude))
-              url.searchParams.set('lon', String(center.longitude))
-              url.searchParams.set('limit', '25')
-              const response = await fetch(url, { signal: requestController.signal })
-              if (!response.ok) throw new Error(`Photon merespons HTTP ${response.status}.`)
-              const data = await readServiceJson(response, 'Photon')
-              return parsePhotonPlaces(data.features ?? [], center)
-            } catch (error) {
-              if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-              if (requestController.signal.aborted) {
-                throw new Error('Waktu permintaan Photon habis.')
-              }
-              throw error
-            } finally {
-              window.clearTimeout(timeout)
-              signal.removeEventListener('abort', abortRequest)
-            }
-          }),
-        )
-        if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-        const successfulResults = results.filter((result) => result.status === 'fulfilled')
-        if (!successfulResults.length) {
-          const failure = results.find((result) => result.status === 'rejected')
-          throw new Error(
-            failure?.reason instanceof Error
-              ? `Overpass tidak tersedia dan pencarian cadangan Photon gagal: ${failure.reason.message}`
-              : 'Overpass dan pencarian cadangan Photon tidak tersedia.',
-          )
-        }
-        const uniquePlaces = new Map()
-        for (const result of successfulResults) {
-          for (const place of result.value) {
-            const key = `${place.name.toLocaleLowerCase('id-ID')}/${place.latitude.toFixed(4)}/${place.longitude.toFixed(4)}`
-            if (!uniquePlaces.has(key)) uniquePlaces.set(key, place)
-          }
-        }
-        return [...uniquePlaces.values()]
-      }
-      const fetchNominatimPlaces = async (center, locationQuery, categories, signal) => {
-        const searches = [
-          { query: 'klinik hewan', category: 'Klinik' },
-          { query: 'dokter hewan', category: 'Klinik' },
-          { query: 'petshop', category: 'Pet shop' },
-          { query: 'grooming kucing', category: 'Grooming' },
-        ].filter((search) => categories.includes(search.category))
-        const latitudeDelta = clinicSearchRadiusKm / 111.32
-        const longitudeDelta =
-          clinicSearchRadiusKm /
-          (111.32 * Math.max(Math.cos((center.latitude * Math.PI) / 180), 0.15))
-        const viewbox = [
-          center.longitude - longitudeDelta,
-          center.latitude + latitudeDelta,
-          center.longitude + longitudeDelta,
-          center.latitude - latitudeDelta,
-        ].join(',')
-        const places = []
-        const failures = []
-        const searchResults = await Promise.allSettled(
-          searches.map(async ({ query }, index) => {
-            if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-            if (index > 0) {
-              await new Promise((resolve, reject) => {
-                const timeout = window.setTimeout(() => {
-                  signal.removeEventListener('abort', abort)
-                  resolve()
-                }, index * 1000)
-                const abort = () => {
-                  window.clearTimeout(timeout)
-                  signal.removeEventListener('abort', abort)
-                  reject(new DOMException('Permintaan dibatalkan.', 'AbortError'))
-                }
-                signal.addEventListener('abort', abort, { once: true })
-              })
-            }
-            const url = new URL('https://nominatim.openstreetmap.org/search')
-            url.searchParams.set('format', 'jsonv2')
-            url.searchParams.set('countrycodes', 'id')
-            url.searchParams.set('limit', '10')
-            url.searchParams.set('addressdetails', '1')
-            url.searchParams.set('extratags', '1')
-            url.searchParams.set('viewbox', viewbox)
-            url.searchParams.set('bounded', '0')
-            url.searchParams.set('q', [query, locationQuery].filter(Boolean).join(' '))
-            return fetchClinicJson(
-              url,
-              signal,
-              'Nominatim OpenStreetMap',
-              { headers: { 'Accept-Language': 'id' } },
-              2500,
-            )
-          }),
-        )
-        if (signal.aborted) throw new DOMException('Permintaan dibatalkan.', 'AbortError')
-        let successfulSearches = 0
-        for (const searchResult of searchResults) {
-          if (searchResult.status === 'rejected') {
-            failures.push(searchResult.reason)
-            continue
-          }
-          successfulSearches += 1
-          for (const result of searchResult.value) {
-            const latitude = Number(result.lat)
-            const longitude = Number(result.lon)
-            if (
-              !Number.isFinite(latitude) ||
-              !Number.isFinite(longitude) ||
-              !isIndonesiaCoordinate(latitude, longitude)
-            ) continue
-            const distanceKm = distanceMeters(center, { latitude, longitude }) / 1000
-            if (distanceKm > clinicSearchRadiusKm) continue
-            const addressData = result.address ?? {}
-            const road = [
-              addressData.house_number,
-              addressData.road || addressData.pedestrian || addressData.footway,
-            ]
-              .filter(Boolean)
-              .join(' ')
-            const locality = [
-              addressData.neighbourhood,
-              addressData.suburb,
-              addressData.city_district,
-              addressData.city || addressData.town || addressData.village,
-              addressData.county,
-              addressData.state,
-            ]
-              .filter((part, index, parts) => part && parts.indexOf(part) === index)
-              .join(', ')
-            const name = String(result.name ?? '').trim()
-            const placeCategory = classifyAndValidatePlace({
-              ...(result.extratags ?? {}),
-              name,
-              type: result.type,
-              category: result.category,
-            })
-            if (!placeCategory) continue
-            const openingHours = result.extratags?.opening_hours || ''
-            places.push({
-              id: `nominatim/${result.osm_type ?? 'place'}/${result.osm_id ?? `${latitude}/${longitude}`}`,
-              category: placeCategory,
-              name:
-                name ||
-                clinicFallbackName(placeCategory, road, locality, latitude, longitude),
-              address:
-                result.display_name ||
-                [road, locality].filter(Boolean).join(', ') ||
-                'Alamat tidak dicantumkan',
-              phone:
-                result.extratags?.phone ||
-                result.extratags?.['contact:phone'] ||
-                '',
-              openingHours,
-              openingStatus: clinicOpeningStatus(openingHours),
-              latitude,
-              longitude,
-              distanceKm,
-            })
-          }
-        }
-        if (!successfulSearches) {
-          throw new Error(
-            failures.map((error) => error.message).join(' · ') ||
-              'Pencarian Nominatim sementara tidak tersedia.',
-          )
-        }
-        return places
-      }
-      const mergeClinicPlaces = (groups) => {
-        const merged = []
-        const normalizeName = (name) =>
-          String(name ?? '')
-            .toLocaleLowerCase('id-ID')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-z0-9]/g, '')
-        const similarNames = (first, second) => {
-          const a = normalizeName(first)
-          const b = normalizeName(second)
-          if (!a || !b) return false
-          if (a === b || a.includes(b) || b.includes(a)) return true
-          const firstTokens = new Set(String(first).toLocaleLowerCase('id-ID').match(/[a-z0-9]+/g) ?? [])
-          const secondTokens = new Set(String(second).toLocaleLowerCase('id-ID').match(/[a-z0-9]+/g) ?? [])
-          const overlap = [...firstTokens].filter((token) => secondTokens.has(token)).length
-          return overlap > 0 && overlap / Math.max(firstTokens.size, secondTokens.size) >= 0.8
-        }
-        const score = (place) =>
-          (place.name.includes(' · ') ? 0 : 3) +
-          Math.min(place.name.length, 80) / 80 +
-          Number(Boolean(place.phone)) +
-          Number(Boolean(place.openingHours)) +
-          Number(place.address && !place.address.startsWith('Alamat tidak'))
-        for (const places of groups) {
-          for (const place of places) {
-            const duplicateIndex = merged.findIndex((candidate) => {
-              const distance = distanceMeters(candidate, place)
-              return distance < 50 || (distance < 1000 && similarNames(candidate.name, place.name))
-            })
-            if (duplicateIndex < 0) {
-              merged.push(place)
-              continue
-            }
-            const existing = merged[duplicateIndex]
-            const preferred = score(place) > score(existing) ? place : existing
-            const other = preferred === existing ? place : existing
-            merged[duplicateIndex] = {
-              ...other,
-              ...preferred,
-              phone: preferred.phone || other.phone,
-              openingHours: preferred.openingHours || other.openingHours,
-              rating: preferred.rating ?? other.rating,
-              address:
-                preferred.address && !preferred.address.startsWith('Alamat tidak')
-                  ? preferred.address
-                  : other.address,
-            }
-          }
-        }
-        return merged
-      }
-      const mergeLiveAndCuratedPlaces = (liveGroups, center) => {
-        const livePlaces = mergeClinicPlaces(liveGroups)
-        return livePlaces.length < 5
-          ? mergeClinicPlaces([...liveGroups, curatedClinicsAt(center)])
-          : livePlaces
       }
       const loadClinicsAt = async (center, source = 'gps') => {
         clinicRequestController?.abort()
@@ -2914,215 +1981,43 @@ function App() {
         state.clinicLocationSource = source
         state.clinicCenter = center
         state.clinicSearchCenter = center
-        if (restoreClinicCache(center, source) && state.clinics.length > 0) {
-          clinicRequestController = undefined
-          window.R()
-          return
-        }
         clinicPlaces = []
-        sortClinicsFrom(center)
+        state.clinics = []
         state.clinicLoading = true
         state.clinicLocating = false
-        state.clinicsLoaded = clinicPlaces.length > 0
+        state.clinicsLoaded = false
         state.clinicError = ''
         state.clinicErrorStage = ''
-        const locationQuery =
-          source === 'manual'
-            ? activeLocationCity || activeLocationLabel || state.clinicQuery.trim()
-            : ''
         window.R()
         try {
-          const sourceResults = new Map()
-          const sources = [
-            {
-              name: 'Overpass',
-              fetch: async () => {
-                const data = await fetchOverpass(
-                  clinicOverpassQuery(center),
-                  controller.signal,
-                )
-                return data.elements
-                  .map((element) => parseClinicPlace(element, center))
-                  .filter(Boolean)
-              },
-            },
-            {
-              name: 'Photon',
-              fetch: () => fetchPhotonPlaces(center, controller.signal),
-            },
-            {
-              name: 'Nominatim',
-              fetch: () =>
-                fetchNominatimPlaces(
-                  center,
-                  locationQuery,
-                  ['Klinik', 'Pet shop', 'Grooming'],
-                  controller.signal,
-                ),
-            },
-            {
-              name: 'Google Places / Gemini Search',
-              fetch: async () => {
-                const directoryCity =
-                  locationQuery || 'area berdasarkan lokasi GPS pengguna'
-                const directoryPlaces = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-                  ? await searchPetPlacesRealTime({
-                      query: state.clinicQuery.trim() || locationQuery,
-                      lat: center.latitude,
-                      lon: center.longitude,
-                      cityName: locationQuery,
-                      signal: controller.signal,
-                    })
-                  : (await fetchPetDirectoryByCity(
-                      directoryCity,
-                      center.latitude,
-                      center.longitude,
-                      controller.signal,
-                    )).map((place) => ({
-                      ...place,
-                      openingHours: place.hours || '',
-                    }))
-                const resolvedPlaces = await Promise.allSettled(
-                  directoryPlaces.map(async (place, index) => {
-                    const category = classifyAndValidatePlace({
-                      name: place.name,
-                      category: place.category,
-                    })
-                    if (!category) return null
-                    let latitude =
-                      place.lat === null || place.lat === '' ? NaN : Number(place.lat)
-                    let longitude =
-                      place.lon === null || place.lon === '' ? NaN : Number(place.lon)
-                    let distanceKm =
-                      Number.isFinite(latitude) &&
-                      Number.isFinite(longitude) &&
-                      isIndonesiaCoordinate(latitude, longitude)
-                        ? distanceMeters(center, { latitude, longitude }) / 1000
-                        : Infinity
-                    if (
-                      !Number.isFinite(latitude) ||
-                      !Number.isFinite(longitude) ||
-                      !isIndonesiaCoordinate(latitude, longitude) ||
-                      distanceKm > clinicPhotonRadiusKm
-                    ) {
-                      const location = await geocodeClinicQuery(
-                        [place.name, place.address, directoryCity].filter(Boolean).join(', '),
-                        controller.signal,
-                      )
-                      latitude = Number(location.latitude)
-                      longitude = Number(location.longitude)
-                      distanceKm =
-                        distanceMeters(center, { latitude, longitude }) / 1000
-                    }
-                    if (
-                      !isIndonesiaCoordinate(latitude, longitude) ||
-                      distanceKm > clinicPhotonRadiusKm
-                    ) return null
-                    const rating =
-                      place.rating === null || place.rating === ''
-                        ? null
-                        : Number(place.rating)
-                    return {
-                      id:
-                        place.id ||
-                        `directory/${index}/${latitude.toFixed(5)}/${longitude.toFixed(5)}`,
-                      category,
-                      name: place.name,
-                      address: place.address || 'Alamat tidak dicantumkan',
-                      phone: '',
-                      openingHours: place.openingHours || place.hours || '',
-                      openingStatus: clinicOpeningStatus(
-                        place.openingHours || place.hours || '',
-                      ),
-                      rating: Number.isFinite(rating) ? rating : null,
-                      latitude,
-                      longitude,
-                      distanceKm,
-                    }
-                  }),
-                )
-                if (controller.signal.aborted) {
-                  throw controller.signal.reason ?? new DOMException('Aborted', 'AbortError')
-                }
-                const failedGeocodes = resolvedPlaces.filter(
-                  (result) => result.status === 'rejected',
-                )
-                if (failedGeocodes.length) {
-                  console.warn(
-                    `${failedGeocodes.length} hasil direktori tidak dapat di-geocode.`,
-                    failedGeocodes[0].reason,
-                  )
-                }
-                return resolvedPlaces
-                  .filter((result) => result.status === 'fulfilled')
-                  .map((result) => result.value)
-                  .filter(Boolean)
-              },
-            },
-          ]
-          const outcomes = await Promise.allSettled(
-            sources.map(async (sourceTask) => {
-              try {
-                const places = await sourceTask.fetch()
-                if (requestId !== clinicRequestId || controller.signal.aborted) {
-                  return { success: false, places: [] }
-                }
-                sourceResults.set(sourceTask.name, places)
-                clinicPlaces = mergeLiveAndCuratedPlaces(
-                  [...sourceResults.values()],
-                  center,
-                )
-                sortClinicsFrom(center)
-                if (clinicPlaces.length) {
-                  state.clinicsLoaded = true
-                  state.clinicError = ''
-                  state.clinicErrorStage = ''
-                  window.R()
-                }
-                return { success: true, places }
-              } catch (error) {
-                if (controller.signal.aborted || error.name === 'AbortError') {
-                  return { success: false, places: [] }
-                }
-                console.warn(`Pencarian tempat ${sourceTask.name} tidak tersedia.`, error)
-                return { success: false, places: [] }
-              }
-            }),
-          )
+          const response = await requestPlacesProxy({
+            action: 'places',
+            latitude: center.latitude,
+            longitude: center.longitude,
+            radiusKm: Number(state.clinicRadiusKm) || clinicSearchRadiusKm,
+          }, controller.signal)
           if (requestId !== clinicRequestId || controller.signal.aborted) return
-          const successfulSources = outcomes.filter(
-            (outcome) =>
-              outcome.status === 'fulfilled' &&
-              outcome.value.success,
-          ).length
-          clinicPlaces = mergeLiveAndCuratedPlaces(
-            [...sourceResults.values()],
-            center,
-          )
-          const activeCenter = center
-          state.clinicCenter = activeCenter
-          state.clinicSearchCenter = activeCenter
-          sortClinicsFrom(activeCenter)
-          state.clinicsLoaded =
-            successfulSources > 0 || state.clinics.length > 0
-          state.clinicLoading = false
-          state.clinicError =
-            successfulSources || state.clinics.length
-              ? ''
-              : 'Pencarian tempat sementara tidak tersedia. Coba geser peta atau ulangi beberapa saat lagi.'
-          state.clinicErrorStage = state.clinicError ? 'places' : ''
-          if (successfulSources || clinicPlaces.length) saveClinicCache(center, clinicPlaces)
+          clinicPlaces = (response.elements ?? [])
+            .map((element) => parseClinicPlace(element, center))
+            .filter(Boolean)
+          sortClinicsFrom(center)
+          state.clinicsLoaded = true
+          state.clinicCacheHit = Boolean(response.cached)
+          state.clinicError = ''
+          state.clinicErrorStage = ''
         } catch (error) {
-          if (error.name === 'AbortError' || requestId !== clinicRequestId) return
+          if (controller.signal.aborted || error.name === 'AbortError' || requestId !== clinicRequestId) return
           console.error('Pencarian tempat Klinik tidak dapat diselesaikan.', error)
           state.clinicLoading = false
           state.clinicsLoaded = false
           state.clinicErrorStage = 'places'
-          state.clinicError =
-            'Pencarian tempat sementara tidak tersedia. Coba geser peta atau ulangi beberapa saat lagi.'
+          state.clinicError = error instanceof Error
+            ? error.message
+            : 'Pencarian tempat sementara tidak tersedia. Periksa koneksi lalu coba lagi.'
         } finally {
           if (requestId === clinicRequestId) {
             clinicRequestController = undefined
+            state.clinicLoading = false
             window.R()
           }
         }
@@ -3157,12 +2052,7 @@ function App() {
           state.clinicSearchCenter = center
         }
       }
-      const selectClinicSearchLocation = (
-        center,
-        query,
-        locationLabel = query,
-        cityName = query,
-      ) => {
+      const selectClinicSearchLocation = (center, query) => {
         clinicLocationRequestId += 1
         clinicMapUserMoved = false
         clinicMapSelectedPlaceId = null
@@ -3172,12 +2062,6 @@ function App() {
         state.clinicRoute = null
         state.clinicQuery = query
         state.clinicFilter = 'Semua'
-        activeLocationLabel = locationLabel
-        activeLocationCity =
-          String(cityName || query)
-            .replace(/^Kota\s+/i, '')
-            .split(',')[0]
-            .trim() || query
         state.clinicSuggestions = []
         state.clinicSuggestionsLoading = false
         state.clinicSuggestionError = ''
@@ -3195,13 +2079,14 @@ function App() {
           )
         }
       }
-      const clinicFallbackCoords = { latitude: -7.2575, longitude: 112.7521 }
       let clinicLocationRequestId = 0
       const requestUserClinicLocation = () => {
         const requestId = ++clinicLocationRequestId
         if (!navigator.geolocation) {
-          state.userLocation = { ...clinicFallbackCoords }
-          state.clinicLocationSource = 'default'
+          state.userLocation = null
+          state.clinicLocationSource = 'manual'
+          state.clinicError = 'GPS tidak tersedia. Cari kota, jalan, atau alamat secara manual.'
+          state.clinicErrorStage = 'geolocation'
           state.clinicLocating = false
           window.R()
           return
@@ -3221,11 +2106,18 @@ function App() {
           (error) => {
             if (requestId !== clinicLocationRequestId) return
             const manualSearchActive = state.clinicLocationSource === 'manual'
-            if (error.code === 1 || error.code === 2) {
-              state.userLocation = { ...clinicFallbackCoords }
-              state.clinicError = ''
-              state.clinicErrorStage = ''
-              if (!manualSearchActive) state.clinicLocationSource = 'default'
+            if (error.code === 1) {
+              state.userLocation = null
+              state.clinicError =
+                'Izin lokasi ditolak. Pencarian manual tetap tersedia; aktifkan izin lokasi di pengaturan perangkat untuk memakai GPS.'
+              state.clinicErrorStage = 'geolocation'
+              if (!manualSearchActive) state.clinicLocationSource = 'manual'
+            } else if (error.code === 2) {
+              state.userLocation = null
+              state.clinicError =
+                'Lokasi GPS belum tersedia. Cari kota atau alamat secara manual, atau periksa pengaturan lokasi perangkat.'
+              state.clinicErrorStage = 'geolocation'
+              if (!manualSearchActive) state.clinicLocationSource = 'manual'
             } else {
               if (!manualSearchActive) {
                 state.userLocation = null
@@ -3286,100 +2178,73 @@ function App() {
         sortClinicsFrom(center)
         const changed =
           !lastClinicFetchCenter ||
-          lastClinicFetchSource !== state.clinicLocationSource ||
-          distanceMeters(lastClinicFetchCenter, center) > 300
+          lastClinicFetchSource !== state.clinicLocationSource
         if (!state.clinicLoading && changed) {
           void loadClinicsAt(center, state.clinicLocationSource || 'gps')
         }
       }
-      window.clinicSelectPlace = (clinicId) => {
+      window.clinicSelectPlace = async (clinicId) => {
         const clinic = state.clinics?.find((place) => place.id === clinicId)
         if (!clinic || !Number.isFinite(clinic.latitude) || !Number.isFinite(clinic.longitude)) return
         clinicMapSelectedPlaceId = clinicId
+        state.clinicSelectedPlaceId = clinicId
+        state.clinicSheetPosition = 'half'
         clinicMapUserMoved = true
         state.clinicRoute = null
         clinicRouteController?.abort()
         clinicRouteController = undefined
         clinicRouteRequestId += 1
+        state.clinicReviews = []
+        state.clinicReviewError = ''
+        state.clinicReviewsLoading = true
         window.R()
         const marker = clinicMapPlaceMarkers?.get(clinicId)
-        if (!clinicMap || !marker) return
-        const target = marker.getLatLng()
-        const zoom = Math.max(15, clinicMap.getZoom())
-        noteClinicMapProgrammaticMove(clinicMap, target, zoom)
-        clinicMap.flyTo(target, zoom, { duration: 0.8 })
-        marker.openPopup()
+        if (clinicMap && marker) {
+          const target = marker.getLatLng()
+          const zoom = Math.max(15, clinicMap.getZoom())
+          noteClinicMapProgrammaticMove(clinicMap, target, zoom)
+          clinicMap.flyTo(target, zoom, { duration: 0.8 })
+          marker.openPopup()
+        }
+        const tasks = [loadPlaceReviews(clinicId)]
+        if (!clinic.address || clinic.address.startsWith('Alamat tidak dicantumkan')) {
+          tasks.push(
+            requestPlacesProxy({
+              action: 'reverse',
+              latitude: clinic.latitude,
+              longitude: clinic.longitude,
+            }),
+          )
+        }
+        const results = await Promise.allSettled(tasks)
+        const reviewsResult = results[0]
+        if (reviewsResult.status === 'fulfilled') {
+          state.clinicReviews = reviewsResult.value
+        } else {
+          state.clinicReviewError = 'Ulasan komunitas belum dapat dimuat.'
+          console.error('Ulasan Klinik tidak dapat dimuat.', reviewsResult.reason)
+        }
+        if (results[1]?.status === 'fulfilled') {
+          const label = results[1].value.result?.display_name
+          if (label) clinic.address = label
+        } else if (results[1]?.status === 'rejected') {
+          console.error('Alamat Klinik tidak dapat dilengkapi.', results[1].reason)
+        }
+        state.clinicReviewsLoading = false
+        window.R()
       }
-      window.clinicRoute = async (clinicId) => {
+      window.clinicRoute = (clinicId) => {
         const clinic = state.clinics?.find((place) => place.id === clinicId)
         if (!clinic || !Number.isFinite(clinic.latitude) || !Number.isFinite(clinic.longitude)) {
           window.toast('Koordinat tempat tidak tersedia. Coba muat ulang daftar klinik.')
           return
         }
         clinicMapSelectedPlaceId = clinicId
-        clinicMapUserMoved = true
-        const center =
-          state.userLocation ??
-          (state.clinicCenter
-            ? {
-                latitude: state.clinicCenter.latitude,
-                longitude: state.clinicCenter.longitude,
-              }
-            : null)
-        if (!center) {
-          window.toast('Lokasi pengguna belum tersedia untuk membuat rute.')
-          return
-        }
-        clinicRouteController?.abort()
-        const controller = new AbortController()
-        clinicRouteController = controller
-        const requestId = ++clinicRouteRequestId
-        const directDistance = distanceMeters(center, clinic)
-        state.clinicRoute = {
-          targetId: clinic.id,
-          coordinates: [
-            [Number(center.longitude), Number(center.latitude)],
-            [clinic.longitude, clinic.latitude],
-          ],
-          distanceMeters: directDistance,
-          durationSeconds: (directDistance / 1.25) * 1.35,
-          fallback: true,
-          message: 'Jalur langsung sementara; rute jalan belum tersedia.',
-        }
-        window.R()
-        const timeout = window.setTimeout(() => controller.abort(), 9000)
-        try {
-          const routeUrl =
-            `https://router.project-osrm.org/route/v1/driving/` +
-            `${center.longitude},${center.latitude};${clinic.longitude},${clinic.latitude}` +
-            '?overview=full&geometries=geojson'
-          const response = await fetch(routeUrl, { signal: controller.signal })
-          if (!response.ok) throw new Error(`Layanan rute merespons HTTP ${response.status}.`)
-          const result = await readServiceJson(response, 'Layanan rute')
-          const route = result.routes?.[0]
-          if (!route?.geometry?.coordinates?.length) throw new Error('Rute jalan tidak ditemukan.')
-          if (clinicRouteRequestId !== requestId) return
-          state.clinicRoute = {
-            targetId: clinic.id,
-            coordinates: route.geometry.coordinates,
-            distanceMeters: route.distance,
-            durationSeconds: route.duration,
-            fallback: false,
-            message: '',
-          }
-          window.R()
-        } catch (error) {
-          if (clinicRouteRequestId !== requestId || error.name === 'AbortError') return
-          console.warn('Rute jalan Klinik tidak tersedia; garis langsung tetap ditampilkan.', error)
-          state.clinicRoute = {
-            ...state.clinicRoute,
-            message: 'Rute jalan tidak tersedia; menampilkan garis langsung.',
-          }
-          window.R()
-        } finally {
-          window.clearTimeout(timeout)
-          if (clinicRouteRequestId === requestId) clinicRouteController = undefined
-        }
+        const destination = `${clinic.latitude},${clinic.longitude}`
+        const routeUrl = Capacitor.isNativePlatform()
+          ? `geo:${destination}?q=${destination}(${encodeURIComponent(clinic.name)})`
+          : `https://www.google.com/maps/dir/?api=1&destination=${destination}`
+        window.location.href = routeUrl
       }
       window.clinicSetFilter = (filter) => {
         state.clinicFilter = filter
@@ -3392,10 +2257,186 @@ function App() {
         state.clinicRoute = null
         window.R()
       }
+      window.clinicToggleCategory = (category) => {
+        const allCategories = ['Klinik Hewan', 'Petshop', 'Grooming']
+        const selected = new Set(state.clinicCategoryFilters ?? allCategories)
+        if (category === 'Semua') {
+          state.clinicCategoryFilters =
+            selected.size === allCategories.length ? [] : allCategories
+        } else if (selected.has(category)) {
+          selected.delete(category)
+          state.clinicCategoryFilters = [...selected]
+        } else {
+          selected.add(category)
+          state.clinicCategoryFilters = [...selected]
+        }
+        state.clinicSelectedPlaceId = null
+        clinicMapSelectedPlaceId = null
+        window.R()
+      }
+      window.clinicSetRadius = (radiusKm) => {
+        const radius = Number(radiusKm)
+        if (![1, 3, 5, 10].includes(radius)) return
+        if (Number(state.clinicRadiusKm) === radius) return
+        state.clinicRadiusKm = radius
+        const center = state.clinicSearchCenter ?? state.clinicCenter
+        if (center) void loadClinicsAt(center, state.clinicLocationSource || 'manual')
+        else window.R()
+      }
+      window.clinicToggleOpenNow = () => {
+        state.clinicOpenNowOnly = !state.clinicOpenNowOnly
+        window.R()
+      }
+      window.clinicSetSheetPosition = (position) => {
+        const positions = ['collapsed', 'half', 'full']
+        if (positions.includes(position)) state.clinicSheetPosition = position
+        else {
+          const index = positions.indexOf(state.clinicSheetPosition)
+          state.clinicSheetPosition = positions[(index + 1) % positions.length]
+        }
+        window.R()
+      }
+      window.clinicToggleSaved = async () => {
+        if (state.clinicShowSaved) {
+          state.clinicShowSaved = false
+          window.R()
+          return
+        }
+        state.clinicFavoritesLoading = true
+        state.clinicShowSaved = true
+        window.R()
+        try {
+          state.clinicFavorites = await loadFavoritePlaces()
+          const center = state.clinicSearchCenter ?? state.clinicCenter
+          const savedPlaces = state.clinicFavorites.map((favorite) => ({
+            id: favorite.osm_id,
+            name: favorite.name,
+            category: favorite.category,
+            latitude: Number(favorite.lat),
+            longitude: Number(favorite.lng),
+            address: 'Alamat tidak dicantumkan di OpenStreetMap',
+            openingHours: '',
+            openingStatus: 'Tidak diketahui',
+            distanceKm: center
+              ? distanceMeters(center, { latitude: Number(favorite.lat), longitude: Number(favorite.lng) }) / 1000
+              : 0,
+          }))
+          state.clinics = [
+            ...(state.clinics ?? []).filter((place) => !savedPlaces.some((saved) => saved.id === place.id)),
+            ...savedPlaces,
+          ]
+        } catch (error) {
+          state.clinicShowSaved = false
+          window.toast(error instanceof Error ? error.message : 'Tempat tersimpan tidak dapat dimuat.')
+        } finally {
+          state.clinicFavoritesLoading = false
+          window.R()
+        }
+      }
+      window.clinicSelectSavedPlace = (osmId) => {
+        const favorite = state.clinicFavorites?.find((place) => place.osm_id === osmId)
+        if (!favorite) return
+        const center = state.clinicSearchCenter ?? state.clinicCenter
+        const place = {
+          id: favorite.osm_id,
+          name: favorite.name,
+          category: favorite.category,
+          latitude: Number(favorite.lat),
+          longitude: Number(favorite.lng),
+          address: 'Alamat tidak dicantumkan di OpenStreetMap',
+          distanceKm: center
+            ? distanceMeters(center, { latitude: Number(favorite.lat), longitude: Number(favorite.lng) }) / 1000
+            : 0,
+          openingHours: '',
+          openingStatus: 'Tidak diketahui',
+        }
+        state.clinics = [...(state.clinics ?? []).filter((entry) => entry.id !== place.id), place]
+        void window.clinicSelectPlace(place.id)
+      }
+      window.clinicToggleFavorite = async (osmId) => {
+        const place = state.clinics?.find((entry) => entry.id === osmId)
+        if (!place) return
+        const isSaved = state.clinicFavorites?.some((entry) => entry.osm_id === osmId)
+        try {
+          if (isSaved) {
+            await removeFavoritePlace(osmId)
+            state.clinicFavorites = state.clinicFavorites.filter((entry) => entry.osm_id !== osmId)
+          } else {
+            await saveFavoritePlace(place)
+            state.clinicFavorites = [
+              { osm_id: place.id, name: place.name, category: place.category, lat: place.latitude, lng: place.longitude },
+              ...(state.clinicFavorites ?? []),
+            ]
+          }
+          window.toast(isSaved ? 'Dihapus dari tempat tersimpan.' : 'Tempat disimpan.')
+        } catch (error) {
+          window.toast(error instanceof Error ? error.message : 'Tempat tidak dapat disimpan.')
+        }
+        window.R()
+      }
+      window.clinicSharePlace = async (osmId) => {
+        const place = state.clinics?.find((entry) => entry.id === osmId)
+        if (!place) return
+        const text = `${place.name} · ${place.address}\nhttps://www.openstreetmap.org/${encodeURIComponent(osmId)}`
+        try {
+          if (navigator.share) await navigator.share({ title: place.name, text })
+          else {
+            await navigator.clipboard.writeText(text)
+            window.toast('Detail tempat disalin untuk dibagikan.')
+          }
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') return
+          window.toast('Detail tempat belum dapat dibagikan.')
+        }
+      }
+      window.clinicReviewSubmit = async () => {
+        const placeId = state.clinicSelectedPlaceId
+        const rating = Number(document.querySelector('#clinic-review-rating')?.value)
+        const comment = String(document.querySelector('#clinic-review-comment')?.value ?? '').trim()
+        if (!placeId || !Number.isInteger(rating) || rating < 1 || rating > 5 || !comment) {
+          window.toast('Pilih nilai 1–5 dan tulis komentar ulasan.')
+          return
+        }
+        try {
+          await addPlaceReview(placeId, rating, comment)
+          state.clinicReviews = await loadPlaceReviews(placeId)
+          state.clinicReviewError = ''
+          window.toast('Ulasan komunitas berhasil dikirim.')
+        } catch (error) {
+          window.toast(error instanceof Error ? error.message : 'Ulasan belum dapat disimpan.')
+        }
+        window.R()
+      }
+      window.clinicClearQuery = () => {
+        state.clinicQuery = ''
+        state.clinicSuggestionsLoading = false
+        state.clinicSuggestionError = ''
+        state.clinicSuggestionQuery = ''
+        clinicSuggestionRequestId += 1
+        window.clearTimeout(clinicSuggestionTimer)
+        clinicSuggestionController?.abort()
+        clinicSuggestionController = undefined
+        try {
+          state.clinicSuggestions = JSON.parse(
+            localStorage.getItem('kucingku.clinicSearchHistory') || '[]',
+          )
+        } catch (error) {
+          console.warn('Riwayat pencarian Klinik tidak dapat dibaca.', error)
+          state.clinicSuggestions = []
+        }
+        window.R()
+        document.querySelector('#clinic-query')?.focus()
+      }
+      window.clinicOpenSettings = () => {
+        if (Capacitor.getPlatform() === 'ios') {
+          window.location.href = 'app-settings:'
+          return
+        }
+        window.toast('Buka Pengaturan perangkat → Aplikasi → KucingKu → Izin → Lokasi.')
+      }
       window.clinicQueryChanged = (value) => {
         state.clinicQuery = value
         const query = value.trim()
-        if (!query) activeLocationLabel = ''
         clinicSuggestionRequestId += 1
         window.clearTimeout(clinicSuggestionTimer)
         clinicSuggestionTimer = undefined
@@ -3415,6 +2456,16 @@ function App() {
           clinicRequestController = undefined
           clinicRequestId += 1
           state.clinicLoading = false
+        }
+        if (!query) {
+          try {
+            state.clinicSuggestions = JSON.parse(
+              localStorage.getItem('kucingku.clinicSearchHistory') || '[]',
+            )
+          } catch (error) {
+            console.warn('Riwayat pencarian Klinik tidak dapat dibaca.', error)
+            state.clinicSuggestions = []
+          }
         }
         if (query.length >= 3) {
           const requestId = clinicSuggestionRequestId
@@ -3438,7 +2489,7 @@ function App() {
                 window.R()
               }
             }
-          }, 400)
+          }, 550)
         }
         if (query) return
         if (state.clinicLocationSource !== 'manual') {
@@ -3495,6 +2546,7 @@ function App() {
       window.clinicChooseSuggestion = (index) => {
         const suggestion = state.clinicSuggestions?.[index]
         if (!suggestion) return
+        saveClinicSearchHistory(suggestion)
         clinicSuggestionRequestId += 1
         window.clearTimeout(clinicSuggestionTimer)
         clinicSuggestionController?.abort()
@@ -3502,8 +2554,6 @@ function App() {
         selectClinicSearchLocation(
           { latitude: suggestion.latitude, longitude: suggestion.longitude },
           suggestion.label,
-          suggestion.label,
-          suggestion.cityName || state.clinicQuery,
         )
       }
       window.clinicUseLocation = () => {
@@ -3513,7 +2563,6 @@ function App() {
         clinicSuggestionController = undefined
         clinicMapUserMoved = false
         state.clinicQuery = ''
-        activeLocationLabel = ''
         state.clinicSuggestions = []
         state.clinicSuggestionsLoading = false
         state.clinicSuggestionError = ''
@@ -3526,6 +2575,8 @@ function App() {
         state.clinicLocating = true
         state.clinicsLoaded = false
         state.userLocation = null
+        lastClinicFetchCenter = null
+        lastClinicFetchSource = ''
         clinicRouteRequestId += 1
         clinicRouteController?.abort()
         clinicRouteController = undefined
@@ -3541,48 +2592,6 @@ function App() {
         state.clinicQuery = query
         state.clinicFilter = 'Semua'
         clinicLocationRequestId += 1
-        const preset = getClinicLocationPreset(query)
-        if (preset) {
-          clinicSuggestionRequestId += 1
-          window.clearTimeout(clinicSuggestionTimer)
-          clinicSuggestionController?.abort()
-          clinicSuggestionController = undefined
-          selectClinicSearchLocation(
-            { latitude: preset.latitude, longitude: preset.longitude },
-            query,
-            preset.label,
-            clinicCityName({}, preset.label),
-          )
-          return
-        }
-        const presetMatches = getClinicLocationPresetMatches(query)
-        if (presetMatches.length === 1) {
-          clinicSuggestionRequestId += 1
-          window.clearTimeout(clinicSuggestionTimer)
-          clinicSuggestionController?.abort()
-          clinicSuggestionController = undefined
-          const suggestion = presetMatches[0]
-          selectClinicSearchLocation(
-            { latitude: suggestion.latitude, longitude: suggestion.longitude },
-            suggestion.label,
-            suggestion.label,
-            suggestion.cityName,
-          )
-          return
-        }
-        if (presetMatches.length > 1) {
-          clinicSuggestionRequestId += 1
-          window.clearTimeout(clinicSuggestionTimer)
-          clinicSuggestionController?.abort()
-          clinicSuggestionController = undefined
-          state.clinicSuggestions = presetMatches
-          state.clinicSuggestionsLoading = false
-          state.clinicSuggestionError = ''
-          state.clinicSuggestionQuery = query
-          window.R()
-          window.toast('Pilih kota yang dimaksud dari saran lokasi.')
-          return
-        }
         if (
           state.clinicSuggestionQuery === query &&
           state.clinicSuggestions?.length
@@ -3623,11 +2632,14 @@ function App() {
           if (requestId !== clinicRequestId) return
           const center = await geocodeClinicQuery(query, controller.signal)
           if (requestId !== clinicRequestId) return
+          saveClinicSearchHistory({
+            ...center,
+            label: center.label || query,
+            cityName: center.cityName || query,
+          })
           selectClinicSearchLocation(
             center,
             query,
-            center.label || query,
-            center.cityName || query,
           )
         } catch (error) {
           if (error.name === 'AbortError' || requestId !== clinicRequestId) return
@@ -3635,8 +2647,9 @@ function App() {
           state.clinicLoading = false
           state.clinicsLoaded = false
           state.clinicErrorStage = 'nominatim'
-          state.clinicError =
-            'Lokasi belum ditemukan. Periksa ejaan atau pilih salah satu saran lokasi.'
+          state.clinicError = error instanceof Error
+            ? error.message
+            : 'Lokasi belum ditemukan. Periksa ejaan atau pilih salah satu saran lokasi.'
           state.clinics = []
           state.clinicCenter = null
           state.clinicSearchCenter = null
@@ -3671,100 +2684,91 @@ function App() {
         }
       }
       window.clin = () => {
-        const categories = ['Semua', 'Klinik Hewan', 'Petshop', 'Grooming']
-        const categoryFor = (place) =>
-          place.category === 'Pet shop'
-            ? 'Petshop'
-            : place.category === 'Grooming'
-              ? 'Grooming'
-              : 'Klinik Hewan'
-        const filter = state.clinicFilter || 'Semua'
+        const categories = ['Klinik Hewan', 'Petshop', 'Grooming']
+        const categoryFor = (place) => place.category === 'Pet shop' ? 'Petshop' : place.category === 'Grooming' ? 'Grooming' : 'Klinik Hewan'
+        const selectedCategories = state.clinicCategoryFilters ?? categories
+        const radiusKm = Number(state.clinicRadiusKm) || 3
         const query = String(state.clinicQuery || '').trim()
-        const allPlaces = (state.clinics ?? []).filter(isValidPetPlace)
-        const categoryCounts = {
-          Semua: allPlaces.length,
-          'Klinik Hewan': allPlaces.filter((place) => categoryFor(place) === 'Klinik Hewan').length,
-          Petshop: allPlaces.filter((place) => categoryFor(place) === 'Petshop').length,
-          Grooming: allPlaces.filter((place) => categoryFor(place) === 'Grooming').length,
-        }
-        const places = (state.clinics ?? []).filter(
-          (place) =>
-            isValidPetPlace(place) &&
-            (filter === 'Semua' || categoryFor(place) === filter),
-        )
-        const cards = places
-          .map((place) => {
-            const badgeClass =
-              place.category === 'Pet shop'
-                ? 'petshop'
-                : place.category === 'Grooming'
-                  ? 'grooming'
-                  : place.category === 'Darurat'
-                    ? 'emergency'
-                    : 'veterinary'
-            const rating = Number.isFinite(place.rating)
-              ? `<span class="clinic-rating">★ ${place.rating.toFixed(1)}</span>`
-              : ''
-            const openingHours = place.openingHours
-              ? `<div class="clinic-opening-hours">Jam buka: ${clinicEscape(place.openingHours)}</div>`
-              : ''
-            return `<article class="card clinic-card" data-clinic-id="${clinicEscape(place.id)}" tabindex="0" aria-label="Rute ke ${clinicEscape(place.name)}" onclick="clinicRoute(this.dataset.clinicId)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();clinicRoute(this.dataset.clinicId)}"><div class="r sb"><span class="tag clinic-category-badge ${badgeClass}">${clinicEscape(categoryFor(place))}</span><span class="clinic-distance">${Number(place.distanceKm || 0).toFixed(1)} km</span></div><h3>${clinicEscape(place.name)}</h3>${rating ? `<div class="clinic-place-meta">${rating}</div>` : ''}<div class="m">${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</div>${openingHours}<div class="r"><button class="btn s" data-clinic-id="${clinicEscape(place.id)}" onclick="event.stopPropagation();clinicRoute(this.dataset.clinicId)">Rute di Peta</button></div></article>`
-          })
-          .join('')
-        const route = state.clinicRoute
-        const routeTarget = route
-          ? state.clinics?.find((place) => place.id === route.targetId)
-          : null
-        const distanceText = (meters) =>
-          meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`
-        const durationText = (seconds) => {
-          const minutes = Math.max(1, Math.round(seconds / 60))
-          return minutes >= 60
-            ? `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`
-            : `${minutes} menit`
-        }
-        const routePanel =
-          route && routeTarget
-            ? `<div class="card clinic-route-panel"><div class="r sb"><div><b>Rute ke ${clinicEscape(routeTarget.name)}</b><div class="m">${distanceText(route.distanceMeters)} · sekitar ${durationText(route.durationSeconds)}</div>${route.message ? `<div class="m">${clinicEscape(route.message)}</div>` : ''}</div><button class="btn s o" onclick="clinicClearRoute()">Tutup</button></div></div>`
-            : ''
-        const status = state.clinicError
-          ? `<div class="empty" role="status">${clinicEscape(state.clinicError)}<br><br><button class="btn s" onclick="clinicRetry()">Coba lagi</button></div>`
-          : state.clinicLoading || state.clinicLocating
-            ? '<div class="clinic-loading" role="status"><span class="clinic-loading-spinner" aria-hidden="true"></span>Mencari lokasi dan tempat di sekitar…</div>'
-            : ''
-        const empty =
-          !state.clinicLoading &&
-          !state.clinicLocating &&
-          !state.clinicError &&
-          state.clinicsLoaded &&
-          !places.length
-            ? '<div class="empty">Belum ada tempat pada kategori ini di area pencarian.</div>'
-            : ''
-        const filterButtons = categories
-          .map(
-            (category) =>
-              `<button class="btn s clinic-filter-chip ${filter === category ? '' : 'o'}" aria-pressed="${filter === category}" onclick="clinicSetFilter('${category}')"><span>${category}</span><span class="clinic-filter-count">${categoryCounts[category]}</span></button>`,
-          )
-          .join('')
-        const suggestions = (state.clinicSuggestions ?? [])
-          .map(
-            (suggestion, index) => {
-              const cityPreset = suggestion.id.startsWith('preset/')
-              return `<button type="button" class="clinic-suggestion${cityPreset ? ' clinic-suggestion-city' : ''}" role="option" aria-selected="false" onclick="clinicChooseSuggestion(${index})"><span>${clinicEscape(suggestion.label)}</span>${suggestion.detail ? `<small>${clinicEscape(suggestion.detail)}</small>` : ''}</button>`
-            },
-          )
-          .join('')
+        const isFavorite = (id) => state.clinicFavorites?.some((favorite) => favorite.osm_id === id)
+        const candidates = state.clinicShowSaved
+          ? (state.clinicFavorites ?? []).map((favorite) => state.clinics?.find((place) => place.id === favorite.osm_id) ?? {
+              id: favorite.osm_id, name: favorite.name, category: favorite.category,
+              latitude: Number(favorite.lat), longitude: Number(favorite.lng),
+              address: 'Alamat tidak dicantumkan di OpenStreetMap', openingHours: '', openingStatus: 'Tidak diketahui', distanceKm: 0,
+            })
+          : (state.clinics ?? [])
+        const places = candidates.filter((place) =>
+          isValidPetPlace(place) && selectedCategories.includes(categoryFor(place)) &&
+          Number(place.distanceKm ?? 0) <= radiusKm &&
+          (!state.clinicOpenNowOnly || place.openingStatus === 'Buka'),
+        ).sort((first, second) => Number(first.distanceKm) - Number(second.distanceKm))
+        const selectedPlace = places.find((place) => place.id === state.clinicSelectedPlaceId) ?? candidates.find((place) => place.id === state.clinicSelectedPlaceId)
+        const counts = Object.fromEntries(categories.map((category) => [category, (state.clinics ?? []).filter((place) => categoryFor(place) === category).length]))
+        const filters = [['Semua', selectedCategories.length === categories.length], ...categories.map((category) => [category, selectedCategories.includes(category)])].map(([label, selected]) =>
+          `<button type="button" class="btn s clinic-filter-chip ${selected ? '' : 'o'}" aria-pressed="${selected}" onclick="clinicToggleCategory('${label}')">${label === 'Semua' ? label : `${label} · ${counts[label]}`}</button>`,
+        ).join('')
+        const radiusChips = [1, 3, 5, 10].map((radius) =>
+          `<button type="button" class="btn s clinic-filter-chip ${Number(state.clinicRadiusKm) === radius ? '' : 'o'}" aria-pressed="${Number(state.clinicRadiusKm) === radius}" onclick="clinicSetRadius(${radius})">${radius} km</button>`,
+        ).join('')
+        const suggestions = (state.clinicSuggestions ?? []).map((suggestion, index) =>
+          `<button type="button" class="clinic-suggestion" role="option" onclick="clinicChooseSuggestion(${index})"><span>${clinicEscape(suggestion.label)}</span>${suggestion.detail ? `<small>${clinicEscape(suggestion.detail)}</small>` : '<small>Riwayat pencarian</small>'}</button>`,
+        ).join('')
+        const suggestionVisible = state.clinicSuggestionsLoading || state.clinicSuggestionError || suggestions
         const suggestionContent = state.clinicSuggestionsLoading
           ? '<div class="clinic-suggestion-status">Mencari saran lokasi…</div>'
-          : state.clinicSuggestionError
-            ? `<div class="clinic-suggestion-status">${clinicEscape(state.clinicSuggestionError)}</div>`
-            : suggestions
-        const suggestionsExpanded = Boolean(
-          state.clinicSuggestionsLoading ||
-          state.clinicSuggestionError ||
-          state.clinicSuggestions?.length,
-        )
-        return `<div class="r clinic-search"><div class="clinic-search-field"><input id="clinic-query" role="combobox" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${suggestionsExpanded}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, kecamatan, jalan, atau tempat…" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran lokasi">${suggestionContent}</div></div><button type="button" class="btn s" onclick="clinicSearch()">Cari</button></div><div class="r clinic-filters">${filterButtons}</div>${status}<div id="clinic-map" class="clinic-map" aria-label="Peta Klinik Hewan, Petshop, dan Grooming"></div>${routePanel}<div class="clinic-card-list">${cards || empty}</div>`
+          : state.clinicSuggestionError ? `<div class="clinic-suggestion-status">${clinicEscape(state.clinicSuggestionError)}</div>` : suggestions
+        const errorStatus = state.clinicError
+          ? `<div class="clinic-error" role="alert"><span>${clinicEscape(state.clinicError)}</span>${state.clinicErrorStage === 'geolocation' ? '<button type="button" class="btn s o" onclick="clinicOpenSettings()">Pengaturan lokasi</button>' : ''}<button type="button" class="btn s o" onclick="clinicRetry()">${state.clinicErrorStage === 'geolocation' ? 'Coba GPS lagi' : 'Coba lagi'}</button></div>` : ''
+        const loadingStatus = state.clinicLoading || state.clinicLocating
+          ? '<div class="clinic-loading" role="status"><span class="clinic-loading-spinner" aria-hidden="true"></span>Mencari lokasi dan tempat di sekitar…</div>' : ''
+        const offlineStatus = navigator.onLine ? '' : '<div class="clinic-error" role="status">Koneksi offline. Hasil yang tersimpan mungkin masih dapat dilihat.</div>'
+        const markerMap = state.clinicSearchCenter
+          ? '<div id="clinic-map" class="clinic-map" role="application" aria-label="Peta klinik hewan, pet shop, dan grooming; © OpenStreetMap contributors"></div>'
+          : '<div class="clinic-map-placeholder">Cari kota atau alamat untuk melihat peta dan tempat di sekitarnya.</div>'
+        const reviews = state.clinicReviews ?? []
+        const reviewSummary = reviews.length
+          ? `<div class="clinic-review-summary">${(reviews.reduce((sum, review) => sum + Number(review.rating), 0) / reviews.length).toFixed(1)} / 5 · ${reviews.length} ulasan KucingKu</div>`
+          : '<div class="clinic-review-summary">Belum ada ulasan komunitas.</div>'
+        const reviewList = reviews.map((review) => `<div class="clinic-review"><b>${review.rating} / 5</b><span>${clinicEscape(review.comment)}</span><small>${new Date(review.created_at).toLocaleDateString('id-ID')}</small></div>`).join('')
+        const detail = selectedPlace ? `<section class="clinic-detail" aria-label="Detail tempat">
+          <button type="button" class="btn s o clinic-back" onclick="clinicCloseDetail()">Kembali ke hasil</button>
+          <span class="tag clinic-category-badge ${categoryFor(selectedPlace) === 'Petshop' ? 'petshop' : categoryFor(selectedPlace) === 'Grooming' ? 'grooming' : 'veterinary'}">${categoryFor(selectedPlace)}</span>
+          <h2>${clinicEscape(selectedPlace.name)}</h2><div class="m">${clinicEscape(selectedPlace.address || 'Alamat tidak dicantumkan di OpenStreetMap')}</div>
+          <div class="clinic-opening-hours">${selectedPlace.openingHours ? `${selectedPlace.openingStatus} · ${clinicEscape(selectedPlace.openingHours)}` : 'Jam buka tidak tersedia'}</div>
+          <div class="clinic-detail-actions">${selectedPlace.phone ? `<a class="btn s o" href="tel:${clinicEscape(selectedPlace.phone.replace(/[^\d+*#,;]/g, ''))}">Telepon</a>` : ''}
+            <button type="button" class="btn s" onclick="clinicRoute('${clinicEscape(selectedPlace.id)}')">Rute</button><button type="button" class="btn s o" onclick="clinicSharePlace('${clinicEscape(selectedPlace.id)}')">Bagikan</button>
+            <button type="button" class="btn s o" aria-pressed="${Boolean(isFavorite(selectedPlace.id))}" onclick="clinicToggleFavorite('${clinicEscape(selectedPlace.id)}')">${isFavorite(selectedPlace.id) ? 'Tersimpan' : 'Simpan'}</button></div>
+          ${selectedPlace.website ? `<a class="clinic-website" href="${clinicEscape(selectedPlace.website)}" target="_blank" rel="noopener noreferrer">Kunjungi website</a>` : ''}
+          <h3>Ulasan komunitas</h3>${reviewSummary}${state.clinicReviewsLoading ? '<div class="clinic-loading">Memuat ulasan…</div>' : ''}${state.clinicReviewError ? `<div class="m" role="status">${clinicEscape(state.clinicReviewError)}</div>` : ''}${reviewList}
+          ${state.clinicReviewForm ? `<label for="clinic-review-rating">Nilai</label><select id="clinic-review-rating"><option value="5">5 - Sangat baik</option><option value="4">4 - Baik</option><option value="3">3 - Cukup</option><option value="2">2 - Kurang</option><option value="1">1 - Buruk</option></select><label for="clinic-review-comment">Komentar</label><textarea id="clinic-review-comment" maxlength="2000" placeholder="Bagikan pengalaman Anda"></textarea><button type="button" class="btn s" onclick="clinicReviewSubmit()">Kirim ulasan</button>` : '<button type="button" class="btn s o" onclick="clinicToggleReviewForm()">Tulis ulasan</button>'}
+        </section>` : ''
+        const cards = places.map((place) => `<button type="button" class="clinic-result-card ${place.id === state.clinicSelectedPlaceId ? 'is-selected' : ''}" data-clinic-id="${clinicEscape(place.id)}" onclick="clinicSelectPlace(this.dataset.clinicId)" aria-label="Detail ${clinicEscape(place.name)}">
+          <span class="clinic-result-icon ${categoryFor(place) === 'Petshop' ? 'petshop' : categoryFor(place) === 'Grooming' ? 'grooming' : 'veterinary'}" aria-hidden="true">${categoryFor(place) === 'Petshop' ? '◇' : categoryFor(place) === 'Grooming' ? '⌁' : '+'}</span>
+          <span class="clinic-result-copy"><b>${clinicEscape(place.name)}</b><small>${categoryFor(place)} · ${Number(place.distanceKm || 0).toFixed(1)} km · ${clinicEscape(place.address || 'Alamat tidak dicantumkan')}</small><small class="clinic-open-status ${place.openingStatus === 'Buka' ? 'is-open' : place.openingStatus === 'Tutup' ? 'is-closed' : ''}">${place.openingStatus === 'Tidak diketahui' ? 'Jam buka tidak tersedia' : place.openingStatus}</small></span></button>`).join('')
+        const empty = !state.clinicLoading && !state.clinicError && !state.clinicLocating ? '<div class="clinic-empty">Belum ada data di area ini, coba perbesar jarak atau pindah lokasi.</div>' : ''
+        const position = ['collapsed', 'half', 'full'].includes(state.clinicSheetPosition) ? state.clinicSheetPosition : 'collapsed'
+        return `<div class="clinic-screen"><p class="clinic-permission-note">Gunakan lokasi saya untuk mencari di sekitar Anda, atau ketik kota, jalan, tempat, dan alamat. Lokasi manual tetap berfungsi tanpa izin GPS.</p>
+          <div class="clinic-search" role="search"><button type="button" class="clinic-location-button" aria-label="Gunakan lokasi saya" title="Gunakan lokasi saya" onclick="clinicUseLocation()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <div class="clinic-search-field"><svg class="clinic-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="clinic-query" role="combobox" aria-label="Cari kota, jalan, tempat, atau alamat" aria-autocomplete="list" aria-controls="clinic-suggestions" aria-expanded="${Boolean(suggestionVisible)}" autocomplete="off" value="${clinicEscape(query)}" placeholder="Cari kota, jalan, tempat…" onfocus="clinicQueryFocus()" oninput="clinicQueryChanged(this.value)" onkeydown="clinicQueryKeydown(event)"><button type="button" class="clinic-clear-button" aria-label="Hapus pencarian" onclick="clinicClearQuery()" ${query ? '' : 'hidden'}>×</button><div id="clinic-suggestions" class="clinic-suggestions" role="listbox" aria-label="Saran dan riwayat lokasi">${suggestionContent}</div></div><button type="button" class="btn clinic-search-submit" onclick="clinicSearch()" aria-label="Cari lokasi">Cari</button></div>
+          <div class="clinic-control-row"><div class="clinic-filters" aria-label="Filter kategori">${filters}</div><button type="button" class="btn s o clinic-saved-button" onclick="clinicToggleSaved()">${state.clinicShowSaved ? 'Hasil terdekat' : 'Tersimpan'}</button></div>
+          <div class="clinic-filters clinic-radius-filters" aria-label="Jarak pencarian">${radiusChips}<button type="button" class="btn s clinic-filter-chip ${state.clinicOpenNowOnly ? '' : 'o'}" aria-pressed="${Boolean(state.clinicOpenNowOnly)}" onclick="clinicToggleOpenNow()">Buka sekarang</button></div><p class="clinic-osm-note">Data dari OpenStreetMap, bisa belum lengkap.</p>
+          ${offlineStatus}${errorStatus}${loadingStatus}<div class="clinic-map-wrap">${markerMap}<section class="clinic-bottom-sheet" data-sheet-position="${position}" aria-label="Daftar hasil klinik dan layanan hewan">
+            <button type="button" class="clinic-sheet-handle" onclick="clinicSetSheetPosition('')" aria-label="Ubah tinggi daftar hasil"><span></span></button><div class="clinic-sheet-heading"><b>${state.clinicShowSaved ? 'Tempat tersimpan' : `${places.length} tempat terdekat`}</b><div class="clinic-sheet-positions"><button type="button" aria-label="Daftar ringkas" onclick="clinicSetSheetPosition('collapsed')">·</button><button type="button" aria-label="Daftar sedang" onclick="clinicSetSheetPosition('half')">·</button><button type="button" aria-label="Daftar penuh" onclick="clinicSetSheetPosition('full')">·</button></div></div>
+            ${state.clinicFavoritesLoading ? '<div class="clinic-loading">Memuat tempat tersimpan…</div>' : ''}<div class="clinic-sheet-list">${state.clinicShowSaved && !state.clinicFavoritesLoading && !places.length ? '<div class="clinic-empty">Belum ada tempat tersimpan.</div>' : ''}${detail}${cards || empty}</div></section></div></div>`
+      }
+      window.clinicCloseDetail = () => {
+        state.clinicSelectedPlaceId = null
+        clinicMapSelectedPlaceId = null
+        state.clinicReviewForm = false
+        state.clinicSheetPosition = 'half'
+        window.R()
+      }
+      window.clinicToggleReviewForm = () => {
+        state.clinicReviewForm = !state.clinicReviewForm
+        window.R()
+      }
+      window.clinicQueryFocus = () => {
+        if (!String(state.clinicQuery ?? '').trim()) window.clinicQueryChanged('')
       }
       window.communitySetTab = (index) => {
         if (!Number.isInteger(index) || index < 0 || index > 2) return
@@ -3796,9 +2800,46 @@ function App() {
           ? markup.replace(/<div id="tracker-live-coords"[^>]*>[\s\S]*?<\/div>/, '')
           : markup
       }
+      window.setTrackerRole = (role) => {
+        if (!['monitor', 'transmitter'].includes(role) || state.trackerRole === role) return
+        if (role === 'monitor') stopTrackerTransmitter()
+        else stopTrackerNavigation(false)
+        state.trackerRole = role
+        window.R()
+      }
+      window.selectTrackerCat = (catId) => {
+        const cat = (state.cats ?? []).find((item) => item.trackingId === catId)
+        if (!cat) return
+        if (state.trackerTransmitting) stopTrackerTransmitter()
+        stopTrackerNavigation(false)
+        state.trackerSelectedCatId = cat.trackingId
+        trackerMonitorKey = ''
+        trackerHistoryKey = ''
+        state.trackedPosition = null
+        state.trackedHistory = []
+        state.trackerReportHistory = []
+        state.lastLocationTimestamp = null
+        window.R()
+      }
+      window.startTrackerTransmitter = () => {
+        const cat = getSelectedTrackerCat()
+        if (!cat) {
+          window.toast('Tambahkan profil kucing sebelum memancarkan GPS.')
+          return
+        }
+        state.trackerRole = 'transmitter'
+        startTrackerTransmitter(cat)
+      }
+      window.stopTrackerTransmitter = () => {
+        stopTrackerTransmitter()
+        state.trackerStatus = 'Pemancar GPS dihentikan.'
+        window.R()
+      }
+      window.toggleTrackerSimulation = () => toggleTrackerSimulation()
       window.gps = () => {
+        const cat = getSelectedTrackerCat()
+        const cats = state.cats ?? []
         const point = state.trackedPosition
-        const catCode = state.cats[state.cur]?.catCode ?? ''
         const zoneCenter = state.zone?.center
         const zoneDistance =
           validNavigationPoint(point) && validNavigationPoint(zoneCenter)
@@ -3811,11 +2852,25 @@ function App() {
         const lastUpdate = Number(state.lastLocationTimestamp ?? (point ? Date.parse(point.created_at) : NaN))
         const age = Number.isFinite(lastUpdate) ? Number(state.now ?? Date.now()) - lastUpdate : Infinity
         const isOnline = age >= 0 && age < 30000
-        const statusText = isOnline
-          ? 'Online · baru saja'
-          : Number.isFinite(lastUpdate)
-            ? `Terakhir aktif ${new Date(lastUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} · Sinyal terhenti`
-            : 'Belum pernah aktif · Sinyal terhenti'
+        const role = state.trackerRole === 'transmitter' ? 'transmitter' : 'monitor'
+        const transmitterIsLive =
+          state.trackerTransmitting &&
+          Number.isFinite(Date.parse(state.trackerLastPacketAt)) &&
+          Date.now() - Date.parse(state.trackerLastPacketAt) < 30000
+        const statusOnline = role === 'transmitter' ? transmitterIsLive : isOnline
+        const statusText = role === 'transmitter'
+          ? state.trackerTransmitError ||
+            (transmitterIsLive
+              ? 'Online · Live GPS · Baru saja'
+              : state.trackerTransmitting
+                ? 'GPS aktif · menunggu paket pertama...'
+                : 'Pemancar GPS dihentikan')
+          : isOnline
+            ? 'Online · Live GPS · Baru saja'
+            : state.trackerTransmitError ||
+              (Number.isFinite(lastUpdate)
+                ? `Menunggu Sinyal · terakhir ${new Date(lastUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`
+                : 'Menunggu Sinyal')
         const speed = point?.speed == null ? null : Number(point.speed) * 3.6
         const activity =
           speed === null || !Number.isFinite(speed) ? 'Belum tersedia' : speed < 1.8 ? 'Diam' : 'Bergerak'
@@ -3830,10 +2885,44 @@ function App() {
           point?.altitude == null ? 'Belum tersedia' : `${Number(point.altitude).toFixed(1)} m`
         const accuracy =
           point?.accuracy == null ? 'Belum tersedia' : `${Math.round(Number(point.accuracy))} m`
+        const userDistance =
+          validNavigationPoint(point) && validNavigationPoint(state.gpsPosition)
+            ? Math.round(distanceMeters(point, state.gpsPosition))
+            : null
+        const formattedUserDistance = userDistance === null
+          ? 'Menunggu GPS'
+          : userDistance < 1000
+            ? `${userDistance} m`
+            : `${(userDistance / 1000).toFixed(2)} km`
+        const updatedText = Number.isFinite(lastUpdate)
+          ? `Pembaruan ${new Date(lastUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+          : 'Belum ada paket GPS'
+        const options = cats
+          .map((item) =>
+            `<option value="${clinicEscape(item.trackingId)}" ${item.trackingId === cat?.trackingId ? 'selected' : ''}>${clinicEscape(item.n || 'Kucing')} · ${clinicEscape(item.r || 'Ras belum diisi')}</option>`,
+          )
+          .join('')
+        const avatar = cat?.photo
+          ? `<img src="${clinicEscape(cat.photo)}" alt="" class="tracker-profile-photo">`
+          : `<span class="tracker-profile-avatar-fallback" aria-hidden="true">${clinicEscape(String(cat?.n || 'K').slice(0, 1).toUpperCase())}</span>`
+        const profilePicker = cats.length
+          ? `<div class="tracker-profile-picker"><div class="tracker-profile-avatar">${avatar}</div><div class="tracker-profile-fields"><label for="tracker-cat-select">Pemilih Kucing Aktif</label><select id="tracker-cat-select" aria-label="Pilih profil kucing" onchange="selectTrackerCat(this.value)">${options}</select><small>${clinicEscape(cat?.r || 'Ras belum diisi')}</small></div><span class="tracker-profile-signal ${isOnline ? 'is-online' : 'is-offline'}">${isOnline ? 'Online · Live GPS' : 'Menunggu Sinyal'}</span></div>`
+          : '<div class="tracker-empty-profile"><span>Belum ada profil kucing untuk dilacak.</span><button class="btn s" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button></div>'
+        const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
+          ? `${trackerTransmitterPoint.latitude.toFixed(6)}, ${trackerTransmitterPoint.longitude.toFixed(6)}`
+          : 'Menunggu koordinat GPS…'
+        const transmitterPanel = role === 'transmitter'
+          ? `<section class="tracker-transmitter-panel" aria-label="Pemancar GPS">
+              <div class="tracker-transmitter-status ${transmitterIsLive ? 'is-live' : ''}" role="status"><span class="tracker-transmitter-dot"></span><span>${transmitterIsLive ? 'Memancarkan Sinyal GPS Live...' : state.trackerTransmitting ? 'GPS aktif · menunggu paket pertama...' : 'Pemancar GPS belum aktif'}</span></div>
+              <div class="tracker-transmitter-details"><span>Koordinat</span><b>${clinicEscape(transmitterCoordinates)}</b><span>Paket terkirim</span><b>${Number(state.trackerPackageCount || 0)}</b></div>
+              ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${clinicEscape(state.trackerTransmitError)}</p>` : ''}
+              <div class="tracker-transmitter-actions"><button class="btn ${state.trackerTransmitting ? 'd' : ''}" onclick="${state.trackerTransmitting ? 'stopTrackerTransmitter()' : 'startTrackerTransmitter()'}">${state.trackerTransmitting ? 'Berhenti Pancarkan' : 'Mulai Pancarkan Lokasi Kalung'}</button><button class="btn o" ${state.trackerTransmitting ? '' : 'disabled'} aria-pressed="${Boolean(state.trackerSimulation)}" onclick="toggleTrackerSimulation()">${state.trackerSimulation ? 'Hentikan Simulasi Jalan' : 'Simulasi Jalan Otomatis'}</button></div>
+            </section>`
+          : ''
         const navigationActive = Boolean(state.trackerNavigationActive)
         const navigationDistance = Number(state.trackerNavigationDistanceMeters)
         const navigationDuration = Number(state.trackerNavigationDurationSeconds)
-        const distanceLabel =
+        const navigationDistanceLabel =
           state.trackerNavigationDistanceMeters == null || !Number.isFinite(navigationDistance)
             ? '—'
             : navigationDistance < 1000
@@ -3846,7 +2935,7 @@ function App() {
         const navigationPanel = navigationActive
           ? `<div class="tracker-navigation-panel">
               <div class="tracker-navigation-stats">
-                <div><b>${distanceLabel}</b><span>Jarak ke kucing</span></div>
+                <div><b>${navigationDistanceLabel}</b><span>Jarak ke kucing</span></div>
                 <div><b>${durationLabel}</b><span>Estimasi jalan kaki</span></div>
               </div>
               ${state.trackerNavigationError ? `<div class="tracker-navigation-message is-error">${clinicEscape(state.trackerNavigationError)}</div>` : ''}
@@ -3858,30 +2947,28 @@ function App() {
             </div>`
           : ''
         return `<div class="card tracker-card">
-          <div class="tracker-status ${isOnline ? 'is-online' : 'is-offline'}" role="status">
-            <span class="tracker-status-dot"></span><span>${statusText}</span>
-          </div>
+          ${profilePicker}
+          <div class="tracker-role-switch" role="group" aria-label="Peran perangkat pelacak"><button type="button" class="${role === 'monitor' ? 'is-active' : ''}" aria-pressed="${role === 'monitor'}" onclick="setTrackerRole('monitor')">Mode Pemantau<span>HP User</span></button><button type="button" class="${role === 'transmitter' ? 'is-active' : ''}" aria-pressed="${role === 'transmitter'}" onclick="setTrackerRole('transmitter')">Mode Pemancar GPS / Kalung<span>HP GPS</span></button></div>
+          <div class="tracker-status ${statusOnline ? 'is-online' : 'is-offline'}" role="status"><span class="tracker-status-dot"></span><span>${clinicEscape(statusText)}</span><time>${clinicEscape(updatedText)}</time></div>
+          ${transmitterPanel}
           ${window.mapv()}
           <div class="tracker-map-actions">
-            <button class="btn" ${point && !navigationActive ? '' : 'disabled'} onclick="startTrackerNavigation()">${navigationActive ? 'Navigasi Aktif' : 'Navigasi ke Kucing'}</button>
+            <button class="btn" ${point && !navigationActive && role === 'monitor' ? '' : 'disabled'} onclick="startTrackerNavigation()">${navigationActive ? 'Navigasi Aktif' : 'Navigasi ke Kucing'}</button>
             <button class="btn o" onclick="centerTrackerMyLocation()">Lokasi Saya</button>
           </div>
           ${navigationPanel}
           <div id="gps-error" class="empty" ${state.gpsError ? '' : 'hidden'}>${clinicEscape(state.gpsError || '')}</div>
           <div class="tracker-telemetry">
-            <div class="tracker-metric ${outsideSafeZone ? 'is-warning' : ''}"><b>${zoneDistance === null ? '—' : `${zoneDistance} m`}</b><span>Jarak${zoneCenter ? ' · dari zona' : ''}</span></div>
+            <div class="tracker-metric"><b>${clinicEscape(formattedUserDistance)}</b><span>Jarak dari HP Pemantau</span></div>
+            <div class="tracker-metric ${outsideSafeZone ? 'is-warning' : ''}"><b>${zoneDistance === null ? '—' : `${zoneDistance} m`}</b><span>Jarak dari zona aman</span></div>
             <div class="tracker-metric"><b>${battery}</b><span>Baterai</span></div>
+            <div class="tracker-metric"><b>${accuracy}</b><span>Akurasi GPS</span></div>
             <div class="tracker-metric"><b>${activity}</b><span>Aktivitas</span></div>
           </div>
           ${outsideSafeZone ? '<button class="btn s d tracker-lost-action" onclick="reportLostFromTracker()">Laporkan Kucing Hilang</button>' : ''}
           <details class="tracker-details">
-            <summary>Pengaturan Kalung &amp; Detail Teknis</summary>
+            <summary>Detail teknis lokasi</summary>
             <div class="tracker-details-content">
-              <div class="tracker-code-row">
-                <div><span class="tracker-detail-label">Nomor ID Pelacak</span><b class="tracker-code">${clinicEscape(catCode || 'Menyiapkan ID…')}</b></div>
-                <button class="btn s o" ${catCode ? '' : 'disabled'} onclick="copyCatTrackerCode('${clinicEscape(catCode)}')">Salin</button>
-              </div>
-              <button class="btn s tracker-collar-button" onclick="toggleCollarMode()">Mode Kalung (Gunakan HP Ini Sebagai Chip GPS)</button>
               <div class="tracker-technical-grid">
                 <div><span class="tracker-detail-label">Koordinat</span><b>${coordinateText}</b></div>
                 <div><span class="tracker-detail-label">Ketinggian</span><b>${altitude}</b></div>
@@ -3963,7 +3050,7 @@ function App() {
           )
           .join('')
         const summaryText = [
-          `Ringkasan pelacakan ${state.cats[state.cur]?.n ?? 'kucing'}`,
+          `Ringkasan pelacakan ${getSelectedTrackerCat()?.n ?? 'kucing'}`,
           `Hari ini: jarak ${formatDistance(todaySummary.distance)}, aktif ${formatDuration(todaySummary.activeSeconds)}, diam ${formatDuration(todaySummary.idleSeconds)}.`,
           `7 hari: jarak ${formatDistance(weekSummary.distance)}, aktif ${formatDuration(weekSummary.activeSeconds)}, diam ${formatDuration(weekSummary.idleSeconds)}.`,
           `Peringatan zona aman: ${zoneAlertRows.length}.`,
@@ -3998,23 +3085,6 @@ function App() {
         const summary = `<div class="card"><div class="r sb"><h2>Ringkasan pelacakan</h2><button class="btn s o" onclick="exportTrackerReport()">Salin / Ekspor Ringkasan Laporan</button></div><div class="g g2" style="margin-top:10px"><div><b>Hari ini</b><div class="m">Jarak ${formatDistance(todaySummary.distance)}</div><div class="m">Aktif ${formatDuration(todaySummary.activeSeconds)} · Diam ${formatDuration(todaySummary.idleSeconds)}</div></div><div><b>7 hari</b><div class="m">Jarak ${formatDistance(weekSummary.distance)}</div><div class="m">Aktif ${formatDuration(weekSummary.activeSeconds)} · Diam ${formatDuration(weekSummary.idleSeconds)}</div></div></div><div class="m" style="margin-top:8px">Estimasi dihitung dari titik riwayat yang tersedia.</div></div><div class="card"><h2>Peringatan keluar zona aman · 7 hari</h2>${zoneAlerts || '<div class="empty">Tidak ada peringatan keluar zona aman.</div>'}</div>`
         return summary + (originalTrackerReports?.() ?? '')
       }
-      window.copyCatTrackerCode = async (catCode) => {
-        if (!catCode) return
-        try {
-          await navigator.clipboard.writeText(catCode)
-          window.toast(`Nomor ID ${catCode} disalin.`)
-        } catch (error) {
-          showError(error)
-        }
-      }
-      window.toggleCollarMode = () => {
-        const cat = state.cats[state.cur]
-        if (!cat) {
-          window.toast('Tambahkan kucing terlebih dahulu.')
-          return
-        }
-        window.openStandaloneTrackerMode(cat.catCode ?? '')
-      }
       window.openTrackedCatMaps = () => window.startTrackerNavigation()
       window.reportLostFromTracker = () => {
         const point = state.trackedPosition
@@ -4034,10 +3104,9 @@ function App() {
         }
       }
       window.__kkCleanupSocial = () => {
-        closePublicTrackerMode()
-        publicTrackerButton.remove()
         window.clearInterval(dmPollTimer)
         window.clearTimeout(storyTimer)
+        stopTrackerTransmitter()
         stopTrackerNavigation(false)
         window.clearInterval(trackerHistoryInterval)
         trackerHistoryInterval = undefined
@@ -4137,7 +3206,6 @@ function App() {
       }
 
       window.R = (...args) => {
-        publicTrackerButton.hidden = Boolean(activeUser)
         state.fp.forEach((post) => {
           if (!post.__rowId) post.__rowId = crypto.randomUUID()
         })
@@ -4145,7 +3213,8 @@ function App() {
           state.trackerNavigationActive &&
           (state.tab !== 2 ||
             state.sub[2] !== 0 ||
-            (state.cats[state.cur]?.catCode ?? '') !== trackerNavigationCatCode)
+            state.trackerRole !== 'monitor' ||
+            (getSelectedTrackerCat()?.trackingId ?? '') !== trackerNavigationCatId)
         ) {
           stopTrackerNavigation(false)
         }
@@ -4188,7 +3257,7 @@ function App() {
             state.tab === 0
               ? state.trackedPosition
               : state.trackedPosition || state.gpsPosition || state.zone?.center,
-            state.cats[state.cur]?.photo,
+            getSelectedTrackerCat()?.photo,
             state.zone?.center,
             Number(state.zone?.r) || 150,
             state.tab === 2 && state.sub[2] === 2,
@@ -4213,16 +3282,23 @@ function App() {
           state.sub[1] === 2 &&
           clinicCenter
         ) {
-          const filter = state.clinicFilter || 'Semua'
+          const categories = state.clinicCategoryFilters ?? ['Klinik Hewan', 'Petshop', 'Grooming']
+          const radiusKm = Number(state.clinicRadiusKm) || 3
           const clinicMapPlaces = (state.clinics ?? []).filter(
-            (place) =>
-              isValidPetPlace(place) &&
-              (filter === 'Semua' ||
-                (filter === 'Petshop' && place.category === 'Pet shop') ||
-                (filter === 'Grooming' && place.category === 'Grooming') ||
-                (filter === 'Klinik Hewan' &&
-                  place.category !== 'Pet shop' &&
-                  place.category !== 'Grooming')),
+            (place) => {
+              const category =
+                place.category === 'Pet shop'
+                  ? 'Petshop'
+                  : place.category === 'Grooming'
+                    ? 'Grooming'
+                    : 'Klinik Hewan'
+              return (
+                isValidPetPlace(place) &&
+                categories.includes(category) &&
+                Number(place.distanceKm ?? 0) <= radiusKm &&
+                (!state.clinicOpenNowOnly || place.openingStatus === 'Buka')
+              )
+            },
           )
           syncClinicMap(
             currentClinicMap,
@@ -4269,6 +3345,7 @@ function App() {
         try {
           await signOut()
           window.closeSocialScreen?.()
+          stopTrackerTransmitter()
           stopTrackerNavigation(false)
           stopLocationWatch()
           cancelClinicRequest()
@@ -4283,7 +3360,6 @@ function App() {
           clinicPlaces = []
           activeUser = null
           isReady = false
-          publicTrackerButton.hidden = false
           emptyLegacyData(state)
           window.__kkAiHistory = []
           window.__kkAiChatMessages = []
@@ -4645,17 +3721,13 @@ function App() {
                 { enableHighAccuracy: false, maximumAge: 300000, timeout: 30000 },
               )
             }))
-          const url = new URL('https://nominatim.openstreetmap.org/reverse')
-          url.searchParams.set('format', 'jsonv2')
-          url.searchParams.set('zoom', '10')
-          url.searchParams.set('addressdetails', '1')
-          url.searchParams.set('lat', String(point.latitude))
-          url.searchParams.set('lon', String(point.longitude))
-          const response = await fetch(url, { headers: { 'Accept-Language': 'id' } })
-          if (!response.ok) {
-            throw new Error(`Layanan pencarian lokasi merespons HTTP ${response.status}.`)
-          }
-          const result = await readServiceJson(response, 'Nominatim OpenStreetMap')
+          const reverseResult = await requestPlacesProxy({
+            action: 'reverse',
+            latitude: point.latitude,
+            longitude: point.longitude,
+            zoom: 10,
+          })
+          const result = reverseResult.result
           const address = result.address ?? {}
           const locality =
             address.city ||

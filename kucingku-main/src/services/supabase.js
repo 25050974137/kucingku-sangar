@@ -210,90 +210,75 @@ export async function loadAppData(userId) {
   }
 }
 
-function normalizeCatCode(value) {
-  const input = String(value ?? '').trim()
-  if (!/^\d{1,8}$/.test(input) || /^0+$/.test(input)) {
-    throw new Error('Nomor ID kucing harus berisi 1 sampai 8 angka dan tidak boleh nol.')
-  }
-  return input.padStart(8, '0')
-}
+const catLocationColumns =
+  'id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,altitude,speed,heading,created_at'
 
-export async function resolveCatTrackerCode(value) {
-  const { data, error } = await client().rpc('resolve_cat_tracker_code', {
-    p_cat_code: normalizeCatCode(value),
-  })
-  if (error) throw new Error(error.message)
-  const result = Array.isArray(data) ? data[0] : data
-  if (!result?.cat_code || !result?.cat_name) {
-    throw new Error('Nomor ID kucing tidak ditemukan.')
-  }
-  return result
-}
-
-export async function upsertCatTrackerLiveLocation(catCode, point) {
-  const { data, error } = await client().rpc('upsert_cat_tracker_live_location', {
-    p_cat_code: normalizeCatCode(catCode),
-    p_latitude: point.latitude,
-    p_longitude: point.longitude,
-    p_altitude: point.altitude ?? null,
-    p_speed: point.speed ?? null,
-    p_battery_percent: point.batteryPercent ?? null,
-    p_accuracy: point.accuracy ?? 0,
-    p_heading: point.heading ?? null,
-  })
-  if (error) throw new Error(error.message)
-  const row = Array.isArray(data) ? data[0] : data
-  if (!row?.id || !row?.created_at) {
-    throw new Error('Paket lokasi live tidak diterima Supabase.')
-  }
-  return row
-}
-
-export async function loadLatestCatTrackerLocation(userId, catCode) {
-  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca lokasi.')
-  const rows = await resultOrThrow(
-    client().rpc('get_owned_cat_tracker_latest', {
-      p_cat_code: normalizeCatCode(catCode),
-    }),
+export async function insertCatLocation(userId, catId, point) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum mengirim lokasi.')
+  return resultOrThrow(
+    client()
+      .from('cat_locations')
+      .insert({
+        user_id: userId,
+        cat_id: catId,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        accuracy: point.accuracy,
+        battery_percent: point.batteryPercent,
+        altitude: point.altitude,
+        speed: point.speed,
+        heading: point.heading,
+      })
+      .select(catLocationColumns)
+      .single(),
   )
-  return rows?.[0] ?? null
 }
 
-export async function loadTodayCatTrackerLocations(userId, catCode, start, end) {
+export async function loadLatestCatLocation(userId, catId) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca riwayat.')
+  const rows = await resultOrThrow(
+    client()
+      .from('cat_locations')
+      .select(catLocationColumns)
+      .eq('cat_id', catId)
+      .order('created_at', { ascending: false })
+      .limit(1),
+  )
+  return rows[0] ?? null
+}
+
+export async function loadCatLocationHistory(userId, catId, limit = 1000) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca riwayat.')
   return resultOrThrow(
-    client().rpc('get_owned_cat_tracker_history', {
-      p_cat_code: normalizeCatCode(catCode),
-      p_limit: 1000,
-      p_start: start,
-      p_end: end,
-    }),
+    client()
+      .from('cat_locations')
+      .select(catLocationColumns)
+      .eq('cat_id', catId)
+      .order('created_at', { ascending: false })
+      .limit(Math.min(1000, Math.max(1, Math.floor(limit)))),
   )
 }
 
-export async function subscribeToTrackerLocations(trackerCode, onInsert, onStatus, onLive = onInsert) {
-  if (!trackerCode) throw new Error('Kode pelacak wajib diisi.')
+export async function subscribeToCatLocations(catId, onInsert, onStatus) {
   await client().realtime.setAuth()
-  const handleInsert = (payload) => {
-    const row = payload?.new
-    if (row?.tracker_code !== trackerCode) return
-    if (row.is_live) onLive(row)
-    else onInsert(row)
-  }
-  const handleUpdate = (payload) => {
-    const row = payload?.new
-    if (row?.tracker_code === trackerCode && row.is_live) onLive(row)
-  }
   return client()
-    .channel(`tracker:${trackerCode}`, { config: { private: true } })
-    .on('broadcast', { event: 'INSERT' }, handleInsert)
-    .on('broadcast', { event: 'UPDATE' }, handleUpdate)
+    .channel(`cat-location:${catId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'cat_locations',
+        filter: `cat_id=eq.${catId}`,
+      },
+      (payload) => onInsert(payload.new),
+    )
     .subscribe(onStatus)
 }
 
-export async function removeTrackerLocationsSubscription(channel) {
+export async function removeCatLocationsSubscription(channel) {
   const status = await client().removeChannel(channel)
-  if (status !== 'ok') throw new Error(`Berhenti berlangganan lokasi pelacak gagal (${status}).`)
+  if (status !== 'ok') throw new Error(`Berhenti berlangganan lokasi GPS gagal (${status}).`)
 }
 
 export async function insertCommunityInteraction(userId, payload, rowId = crypto.randomUUID()) {
