@@ -24,6 +24,11 @@ export const LOCAL_PET_PLACES = [
   { osmType: 'N', osmId: '9807895293', name: 'Petshop Browny Persian', category: 'Petshop', latitude: -7.7515725, longitude: 110.4355134, address: 'Jalan Stadion Baru, Maguwoharjo, Sleman', city: 'Yogyakarta' },
   { osmType: 'W', osmId: '530982792', name: 'Pet Shop', category: 'Petshop', latitude: -7.7045442, longitude: 110.4124264, address: 'Jalan Kaliurang, Sardonoharjo, Sleman', city: 'Yogyakarta' },
   { osmType: 'W', osmId: '531010537', name: 'Mochi Mochi Petshop', category: 'Petshop', latitude: -7.8222276, longitude: 110.4172098, address: '9, Jalan Gilang Raya, Baturetno, Bantul', city: 'Yogyakarta' },
+  { osmType: 'N', osmId: '6433952927', name: 'Klinik Hewan', category: 'Klinik Hewan', latitude: -7.2751337, longitude: 112.7551882, address: '54, Jalan Gubeng Kertajaya VII Raya, Airlangga, Surabaya', city: 'Surabaya' },
+  { osmType: 'W', osmId: '686398135', name: 'Praktek Dokter Hewan Vero', category: 'Klinik Hewan', latitude: -7.2994083, longitude: 112.7532181, address: '23, Jalan Bratang Gede IV A, Ngagelrejo, Surabaya', city: 'Surabaya' },
+  { osmType: 'N', osmId: '4191265215', name: 'Shizuka Pet Shop', category: 'Petshop', latitude: -7.2797792, longitude: 112.744151, address: '29, Jalan Dinoyo, Keputran, Surabaya', city: 'Surabaya' },
+  { osmType: 'W', osmId: '875743084', name: 'RS Hewan Setail', category: 'Klinik Hewan', latitude: -7.2936237, longitude: 112.7365644, address: 'Jalan Setail, Darmo, Surabaya', city: 'Surabaya' },
+  { osmType: 'R', osmId: '6730745', name: 'Dinas Peternakan Balai Lab. dan Rumah Sakit Hewan', category: 'Klinik Hewan', latitude: -7.3318579, longitude: 112.7299207, address: 'Jalan Ahmad Yani, Gayungan, Surabaya', city: 'Surabaya' },
 ]
 
 export const FALLBACK_PET_PLACES = LOCAL_PET_PLACES
@@ -38,7 +43,7 @@ const FALLBACK_AREAS = [
   { name: 'Yogyakarta', latitude: -7.7956, longitude: 110.3695 },
 ]
 
-function createTimedSignal(signal, timeoutMs = 4000) {
+function createTimedSignal(signal, timeoutMs = 12000) {
   const controller = new AbortController()
   const timeoutSignal =
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
@@ -161,6 +166,7 @@ function fallbackLocationForQuery(query, latitude, longitude) {
 
 function mapFallbackPetPlace(place, center) {
   const distance = distanceKm(center, place)
+  const osmElementType = { N: 'node', W: 'way', R: 'relation' }[place.osmType] ?? 'node'
   const categoryTag =
     place.category === 'Klinik Hewan'
       ? { amenity: 'veterinary' }
@@ -168,7 +174,7 @@ function mapFallbackPetPlace(place, center) {
         ? { shop: 'pet_grooming' }
         : { shop: 'pet' }
   return {
-    type: place.osmType === 'W' ? 'way' : 'node',
+    type: osmElementType,
     id: place.osmId,
     lat: place.latitude,
     lon: place.longitude,
@@ -179,7 +185,7 @@ function mapFallbackPetPlace(place, center) {
       name: place.name,
       category: place.category,
       'addr:full': place.address,
-      'source:ref': `https://www.openstreetmap.org/${place.osmType === 'W' ? 'way' : 'node'}/${place.osmId}`,
+      'source:ref': `https://www.openstreetmap.org/${osmElementType}/${place.osmId}`,
     },
   }
 }
@@ -244,7 +250,7 @@ function mapPhotonFeature(feature, center, radiusKm) {
 async function fetchDirectOverpass(center, radiusKm, signal) {
   const radiusMeters = Math.round(radiusKm * 1000)
   const query =
-    `[out:json][timeout:25];(nwr["amenity"="veterinary"](around:${radiusMeters},${center.latitude},${center.longitude});` +
+    `[out:json][timeout:10];(nwr["amenity"="veterinary"](around:${radiusMeters},${center.latitude},${center.longitude});` +
     `nwr["healthcare"~"^(vet|veterinary|veterinarian)$"](around:${radiusMeters},${center.latitude},${center.longitude});` +
     `nwr["shop"~"^(pet|pet_food|pet_grooming)$"](around:${radiusMeters},${center.latitude},${center.longitude});` +
     `nwr["craft"="pet_grooming"](around:${radiusMeters},${center.latitude},${center.longitude});` +
@@ -707,7 +713,8 @@ export async function fetchPetPlaces(
 
   const uniqueElements = []
   const knownIds = new Set()
-  for (const element of [...osmElements, ...directoryElements]) {
+  const localElements = FALLBACK_PET_PLACES.map((place) => mapFallbackPetPlace(place, center))
+  for (const element of [...osmElements, ...directoryElements, ...localElements]) {
     const latitude = Number(element.lat ?? element.center?.lat)
     const longitude = Number(element.lon ?? element.center?.lon)
     if (!isIndonesiaCoordinate(latitude, longitude)) continue
@@ -735,17 +742,14 @@ export async function fetchPetPlaces(
   }
   uniqueElements.sort((a, b) => a.distanceKm - b.distanceKm)
 
-  const fallbackUsed = uniqueElements.length === 0
+  const onlinePlaceCount = uniqueElements.filter((element) => element.source !== 'fallback').length
+  const fallbackUsed = onlinePlaceCount === 0
   if (fallbackUsed) {
-    uniqueElements.push(
-      ...FALLBACK_PET_PLACES
-        .map((place) => mapFallbackPetPlace(place, center))
-        .sort((a, b) => a.distanceKm - b.distanceKm),
-    )
     sourceErrors.push(
       `API tidak menemukan tempat dalam radius ${radius} km. Menampilkan direktori cadangan OpenStreetMap snapshot ${FALLBACK_DIRECTORY_SNAPSHOT}; status operasional belum terverifikasi.`,
     )
   }
+  uniqueElements.sort((a, b) => a.distanceKm - b.distanceKm)
   if (sourceErrors.length) {
     console.warn('Sebagian sumber pencarian Klinik tidak tersedia.', sourceErrors)
   }
