@@ -1035,6 +1035,7 @@ function App() {
       let trackerAddressLastPoint
       let trackerAddressLastAt = 0
       const locationOptions = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      const TRACKER_LOCATION_FRESHNESS_MS = 30000
       const locationPermissionGuide =
         'Izin lokasi ditolak. Aktifkan akses lokasi KucingKu di pengaturan browser/perangkat, lalu nyalakan kembali toggle "Izin lokasi" di Profil.'
       const raiseTrackerAlert = (type, message) => {
@@ -1138,6 +1139,13 @@ function App() {
         const signalKey = `${catKey}:signal-lost`
         const lastUpdateAt = lastPoint ? Date.parse(lastPoint.created_at) : trackerStartedAt
         if (trackerStartedAt && Date.now() - lastUpdateAt > 30000) {
+          if (state.trackedPosition) {
+            state.trackedPosition = null
+            state.lastLocationTimestamp = null
+            state.trackerStatus = 'Menunggu Sinyal'
+            state.trackerAddress = ''
+            window.R()
+          }
           if (!state.trackerConditionStates?.[signalKey]) {
             raiseTrackerAlert(signalKey, 'Sinyal GPS pelacak hilang lebih dari 30 detik.')
           }
@@ -1500,6 +1508,15 @@ function App() {
           !validNavigationPoint(row)
         ) return
         const point = normalizeTrackerLocation(row)
+        const rowTimestamp = Date.parse(point.created_at)
+        if (Date.now() - rowTimestamp > TRACKER_LOCATION_FRESHNESS_MS) {
+          state.trackedPosition = null
+          state.lastLocationTimestamp = null
+          state.trackerStatus = 'Menunggu Sinyal'
+          state.trackerAddress = ''
+          window.R()
+          return
+        }
         const existing = state.trackedHistory ?? []
         if (
           state.trackedPosition?.id === point.id ||
@@ -1515,7 +1532,6 @@ function App() {
             .sort((first, second) => Date.parse(second.created_at) - Date.parse(first.created_at))
             .slice(0, 1000)
         }
-        const rowTimestamp = Date.parse(point.created_at)
         if (!state.trackedPosition || rowTimestamp >= (state.lastLocationTimestamp ?? 0)) {
           state.trackedPosition = point
           state.lastLocationTimestamp = rowTimestamp
@@ -1755,12 +1771,18 @@ function App() {
               state.trackerReportHistory = points
               const latest = points[0]
               if (latest) {
-                state.trackedPosition = latest
-                state.lastLocationTimestamp = Date.parse(latest.created_at)
-                void refreshTrackerAddress(latest)
-                state.trackerStatus = Date.now() - state.lastLocationTimestamp < 30000
-                  ? 'Online · Live GPS · Baru saja'
-                  : 'Menunggu Sinyal'
+                const latestTimestamp = Date.parse(latest.created_at)
+                if (Date.now() - latestTimestamp < TRACKER_LOCATION_FRESHNESS_MS) {
+                  state.trackedPosition = latest
+                  state.lastLocationTimestamp = latestTimestamp
+                  void refreshTrackerAddress(latest)
+                  state.trackerStatus = 'Online · Live GPS · Baru saja'
+                } else {
+                  state.trackedPosition = null
+                  state.lastLocationTimestamp = null
+                  state.trackerAddress = ''
+                  state.trackerStatus = 'Menunggu Sinyal'
+                }
               } else {
                 state.trackerStatus = 'Menunggu Sinyal'
               }
