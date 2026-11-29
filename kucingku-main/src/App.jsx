@@ -2765,20 +2765,24 @@ function App() {
           `<button type="button" role="tab" id="tracker-tab-${index}" aria-selected="${state.trackerPanelTab === index}" aria-controls="tracker-panel" class="${state.trackerPanelTab === index ? 'is-active' : ''}" onclick="setTrackerPanelTab(${index})">${label}</button>`,
         ).join('')
         const emergency = activeAlert || outsideZone
-        const statusText = activeAlert
-            ? cleanTrackerMessage(activeAlert.message)
-          : outsideZone
-            ? `${catName} keluar dari Zona Rumah`
-            : activeWarning
-                ? cleanTrackerMessage(activeWarning.message)
-              : `${catName} • ${isOnline ? hasSafeZone ? 'Aman di Zona Rumah' : 'Lokasi GPS aktif' : 'Menunggu sinyal GPS'}`
-        const statusClass = emergency
-          ? 'is-danger'
+        const statusNeedsAttention = Boolean(emergency || activeWarning)
+        const statusDistance = validNavigationPoint(point) && validNavigationPoint(userPoint)
+          ? `${distanceMeters(point, userPoint).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`
+          : ''
+        const statusText = statusNeedsAttention
+          ? `${catName} • Perlu perhatian${statusDistance ? ` (${statusDistance})` : ''}`
+          : `${catName} • ${isOnline ? hasSafeZone ? 'Aman di Zona Rumah' : 'Lokasi GPS aktif' : 'Menunggu sinyal GPS'}`
+        const statusClass = statusNeedsAttention ? 'is-danger' : isOnline ? 'is-safe' : 'is-waiting'
+        const alertDetails = activeAlert
+          ? cleanTrackerMessage(activeAlert.message)
           : activeWarning
-            ? 'is-warning'
-            : isOnline
-              ? 'is-safe'
-              : 'is-waiting'
+            ? cleanTrackerMessage(activeWarning.message)
+            : outsideZone
+              ? `${catName} keluar dari Zona Rumah.`
+              : ''
+        const alertActions = statusNeedsAttention
+          ? `<div class="tracker-alert-actions" role="alert"><div>${trackerIcon(activeAlert ? 'siren' : 'alert', 'tracker-icon-red')}<b>${escapeHtml(alertDetails)}</b></div><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button>${activeAlert ? '<button type="button" class="btn o" onclick="markTrackerSafe()">Tandai Sudah Dicek / Aman</button>' : ''}</div>`
+          : ''
         const ringkasan = `<div class="tracker-panel-content tracker-summary-panel">
           <div class="tracker-metric-grid">
             <article><div class="tracker-metric-top"><span>Jarak dari HP ini</span>${trackerIcon('navigation', 'tracker-icon-blue')}</div><strong>${distance === null ? '—' : formatDistance(distance)}</strong><small>${distance === null ? 'Nyalakan izin lokasi' : 'Perkiraan GPS'}</small></article>
@@ -2787,6 +2791,7 @@ function App() {
             <article><div class="tracker-metric-top"><span>Sinyal GPS</span>${trackerIcon('signal', 'tracker-icon-blue')}</div><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
           </div>
           <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${trackerIcon(emergency ? 'siren' : activeWarning ? 'alert' : 'shield', emergency ? 'tracker-icon-red' : activeWarning ? 'tracker-icon-amber' : 'tracker-icon-green')}${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Ketinggian relatif dihitung dari titik awal HP 2; estimasi GPS dapat berubah dan bukan pengukuran barometer.</p>
+          ${alertActions}
           ${state.trackerEmergencyMode ? `<div class="tracker-emergency-tools"><p>${escapeHtml(cleanTrackerMessage(state.trackerNavigationMessage || 'Mode Kucing Hilang aktif. Ikuti arah ke titik terakhir kucing.'))}</p><b>${escapeHtml(compassDirection ? `Arah ${compassDirection} · ${state.trackerNavigationDistanceMeters == null ? 'jarak dihitung dari GPS' : formatDistance(state.trackerNavigationDistanceMeters)}` : state.trackerNavigationDistanceMeters == null ? 'Arah lokasi terakhir' : formatDistance(state.trackerNavigationDistanceMeters))}</b><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan lokasi GPS Live</button><button type="button" class="btn o" onclick="stopTrackerNavigation();S.trackerEmergencyMode=false;R()">Akhiri Mode Darurat</button></div>` : ''}
           <button type="button" class="tracker-emergency-button" onclick="activateTrackerEmergency()">${trackerIcon('siren')}<span>${state.trackerEmergencyMode ? 'Mode Darurat Aktif' : 'Aktifkan Mode Darurat'}</span></button>
         </div>`
@@ -2848,11 +2853,6 @@ function App() {
               </div>`
         const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]
         const tabContent = tabsContent[Number(state.trackerPanelTab) || 0]
-        const emergencyBanner = activeAlert
-          ? `<div class="tracker-critical-banner" role="alert"><b>${trackerIcon('siren')} DARURAT KRITIS</b><span>${escapeHtml(cleanTrackerMessage(activeAlert.message))}</span><div><button type="button" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button><button type="button" onclick="markTrackerSafe()">Tandai Sudah Dicek / Aman</button></div></div>`
-          : outsideZone
-            ? `<div class="tracker-critical-banner tracker-zone-banner" role="alert"><b>${trackerIcon('alert')} Di luar Zona Aman</b><span>${escapeHtml(statusText)}</span><div><button type="button" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button></div></div>`
-            : ''
         const photo = cat?.photo
           ? `<img src="${escapeHtml(cat.photo)}" alt="" class="tracker-status-photo">`
           : `<span class="tracker-status-photo tracker-status-initial">${escapeHtml(String(catName).slice(0, 1).toUpperCase())}</span>`
@@ -2863,7 +2863,7 @@ function App() {
         return `<main class="tracker-page app-page">
           <div class="tracker-map-wrap">
             ${window.mapv()}
-            ${emergency ? emergencyBanner : `<div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>`}
+            <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
             ${distancePill}
           </div>
           <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan">

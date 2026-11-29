@@ -6170,8 +6170,8 @@ body.native-app #ph {
   position: relative;
   z-index: 1;
   width: 100vw;
-  height: 46vh;
-  min-height: 280px;
+  height: 44vh;
+  min-height: 290px;
   max-height: 500px;
   margin: 0 0 0 calc(50% - 50vw);
   overflow: hidden;
@@ -6183,8 +6183,8 @@ body.native-app #ph {
 
 #prototype-root .tracker-map-wrap #tracker-live-map {
   width: 100%;
-  height: 46vh;
-  min-height: 280px;
+  height: 44vh;
+  min-height: 290px;
   max-height: 500px;
   border-radius: 0;
   background: #edf2f7;
@@ -6200,16 +6200,17 @@ body.native-app #ph {
 #prototype-root .tracker-status-pill {
   top: 14px;
   left: 14px;
-  z-index: 500;
+  right: 14px;
+  z-index: 1000;
   width: max-content;
-  max-width: calc(100% - 78px);
+  max-width: calc(100% - 28px);
   min-height: 42px;
   gap: 8px;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.96);
-  padding: 6px 14px 6px 8px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+  padding: 7px 14px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
 }
 
 #prototype-root .tracker-status-photo {
@@ -6343,7 +6344,7 @@ body.native-app #ph {
 #prototype-root .tracker-bottom-sheet {
   position: relative;
   z-index: 600;
-  margin-top: -22px;
+  margin-top: -24px;
   border: 0;
   border-radius: 24px 24px 0 0;
   background: #fff;
@@ -6474,6 +6475,35 @@ body.native-app #ph {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+#prototype-root .tracker-alert-actions {
+  display: grid;
+  gap: 7px;
+  border: 1px solid #fecaca;
+  border-radius: 13px;
+  background: #fff7f7;
+  padding: 10px;
+}
+
+#prototype-root .tracker-alert-actions > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #991b1b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#prototype-root .tracker-alert-actions > div .tracker-icon {
+  flex: 0 0 18px;
+}
+
+#prototype-root .tracker-alert-actions button {
+  min-height: 36px;
+  margin: 0;
+  border-radius: 10px;
+  font-size: 11px;
 }
 
 #prototype-root .tracker-emergency-button {
