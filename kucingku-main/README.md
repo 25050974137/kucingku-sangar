@@ -10,6 +10,16 @@ Aplikasi KucingKu berbasis React, Vite, dan Capacitor. Antarmuka dan animasi pro
 4. Deploy proxy Klinik dengan `supabase functions deploy places-proxy` setelah menghubungkan Supabase CLI ke proyek. Pastikan secrets Edge Function `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` tersedia; jangan menaruh service-role key di file `.env` atau klien.
 5. Aktifkan penyedia Email di Supabase Authentication. Jika konfirmasi email aktif, pengguna perlu mengonfirmasi alamat email sebelum login.
 
+## Login dengan Google
+
+1. Aktifkan penyedia Google di Supabase Authentication.
+2. Buat OAuth Client ID pada Google Cloud Console, lalu masukkan Client ID dan Client Secret ke Supabase.
+3. Tambahkan URL redirect aplikasi ke **Supabase Authentication > URL Configuration**:
+   - Pengembangan lokal: `http://localhost:5173/`
+   - GitHub Pages: `https://25050974137.github.io/kucingku-sangar/`
+4. Tambahkan situs GitHub Pages ke Supabase **Site URL** dan **Redirect URLs**.
+5. `VITE_AUTH_REDIRECT_URL` bersifat opsional; jika diset, nilai tersebut dipakai sebagai URL redirect OAuth. Jika tidak diset, aplikasi memakai origin dan base path aktif secara otomatis.
+
 Data per akun disimpan pada tabel khusus; data awal prototipe tidak dipakai. Baris `profiles` dibuat oleh trigger saat akun Supabase dibuat. Row Level Security membatasi data pribadi ke pemiliknya. Feed, Story, laporan, dan iklan adopsi dapat dibaca pengguna terautentikasi; interaksi dimiliki oleh pembuatnya, sementara pesan langsung hanya dapat dibaca oleh pengirim dan penerima.
 
 Tab Lacak memakai profil kucing aktif, bukan input ID manual. Untuk simulasi dua HP, masuk dengan akun yang sama di kedua perangkat, pilih profil yang sama, lalu set satu perangkat ke **Mode Pemantau** dan perangkat lainnya ke **Mode Pemancar GPS / Kalung**. Pemancar mengirim lokasi, akurasi, baterai, ketinggian, kecepatan, dan arah ke `public.cat_locations` menggunakan UUID internal `cat_id`; pemantau membaca perubahan melalui Supabase Realtime yang dibatasi RLS ke pemilik kucing. Tab Lacak menampilkan kecepatan dalam m/s, aktivitas, arah, akurasi GPS, serta perkiraan mdpl. Jika sensor kecepatan tidak tersedia, kecepatan diperkirakan dari dua titik lokasi terbaru dan diabaikan jika perpindahannya masih dalam toleransi akurasi GPS. Ketinggian GPS adalah perkiraan dan dapat berbeda dari mdpl sebenarnya. Pemancar meminta izin lokasi presisi dan mengirim paket minimal setiap 4 detik. Jika perangkat berada di dalam ruangan, mulai pancarkan GPS lalu gunakan **Simulasi Jalan Otomatis** setelah koordinat pertama diterima. Browser HP memerlukan HTTPS (atau localhost); Android memerlukan izin lokasi di manifest. Jalankan migrasi `20261120000000_cat_locations.sql` dan `20261128100000_optional_cat_location_battery.sql` beserta migrasi lain secara berurutan. Migrasi tracker lama tetap tersedia untuk kompatibilitas data; UI Lacak terbaru memakai `cat_locations`.

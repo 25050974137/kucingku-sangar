@@ -3299,6 +3299,8 @@ function App() {
         }
         const trackerPageWasOpen = Boolean(document.querySelector('.tracker-page'))
         const previousTrackerMap = document.querySelector('#tracker-live-map')
+        const previousTrackerPanel = document.querySelector('#tracker-panel')
+        const trackerPanelScrollTop = previousTrackerPanel?.scrollTop ?? 0
         const previousClinicTabRoot = document.querySelector('#clinic-map-tab-root')
         const previousTrackerDetails = document.querySelector('.tracker-details')
         const trackerDetailsOpen = previousTrackerDetails?.open ?? false
@@ -3308,8 +3310,12 @@ function App() {
           window.dispatchEvent(new Event('tracker:reset-viewport'))
         }
         const renderedTrackerMap = document.querySelector('#tracker-live-map')
+        const renderedTrackerPanel = document.querySelector('#tracker-panel')
         const renderedClinicTabRoot = document.querySelector('#clinic-map-tab-root')
         const renderedTrackerDetails = document.querySelector('.tracker-details')
+        if (previousTrackerPanel && renderedTrackerPanel) {
+          renderedTrackerPanel.scrollTop = trackerPanelScrollTop
+        }
         if (renderedTrackerDetails && trackerDetailsOpen) renderedTrackerDetails.open = true
         if (previousTrackerMap && renderedTrackerMap && previousTrackerMap !== renderedTrackerMap) {
           renderedTrackerMap.replaceWith(previousTrackerMap)
@@ -3930,6 +3936,9 @@ function App() {
           const media = photos.length
             ? `<div class="post-media-container" ondblclick="feedDoubleTapLike(${index})">${photos.length > 1 ? `<span class="gallery-badge" id="gbadge-${index}">${1}/${photos.length}</span>` : ''}${photos.length > 1 ? `<div class="post-gallery" onscroll="window.handleGalleryScroll(this,${index})">${photos.map((photo, photoIndex) => `<img class="pimg-slide" src="${socialEscape(photo)}" alt="Foto ${photoIndex + 1} dari ${photos.length}" loading="lazy">`).join('')}</div>` : `<img class="pimg" src="${socialEscape(photos[0])}" alt="Foto postingan dari ${socialEscape(post.a || 'Pengguna')}" loading="lazy">`}</div>`
             : ''
+          const galleryDotsMarkup = photos.length > 1
+            ? `<div class="feed-gallery-dots" id="gdots-${index}" aria-label="Foto 1 dari ${photos.length}">${photos.map((_, photoIndex) => `<span class="gdot ${photoIndex === 0 ? 'active' : ''}"></span>`).join('')}</div>`
+            : ''
           const caption = String(post.txt ?? '')
           const expanded = expandedFeedCaptions.has(index)
           const visibleCaption = expanded || caption.length <= 120
@@ -3946,8 +3955,8 @@ function App() {
           const postId = post.__rowId ?? post.id ?? index
           return `<article class="card post-card" id="feed-post-${socialEscape(postId)}">
             <header class="post-header"><span class="feed-post-avatar">${avatar}</span><div class="post-author-info"><div class="post-author-line"><h3 class="post-author-name">${socialEscape(post.a || 'Pengguna')}</h3></div></div><button type="button" class="post-menu-button" aria-label="Opsi postingan" title="Opsi postingan" onclick="openFeedPostMenu(${index})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg></button></header>
-            ${media}
-            <div class="post-action-bar"><div class="post-action-group"><button type="button" class="post-action-btn ${post.k ? 'liked' : ''}" aria-label="${post.k ? 'Batal suka' : 'Suka'}" title="${post.k ? 'Batal suka' : 'Suka'}" onclick="fLike(${index})">${I('heart',24,post.k)}</button><button type="button" class="post-action-btn" aria-label="Lihat komentar" title="Komentar" onclick="openFeedComments(${index})">${I('msg',24)}</button><button type="button" class="post-action-btn" aria-label="Bagikan postingan" title="Bagikan" onclick="fShare(${index})">${I('send',24)}</button></div><button type="button" class="post-action-btn bookmark-btn ${post.saved ? 'saved' : ''}" aria-label="${post.saved ? 'Hapus dari simpanan' : 'Simpan postingan'}" title="${post.saved ? 'Hapus dari simpanan' : 'Simpan'}" onclick="fSavePost(${index})">${I('bookmark',24,post.saved)}</button></div>
+            ${media}${galleryDotsMarkup}
+            <div class="post-action-bar"><div class="post-action-group"><button type="button" class="post-action-btn ${post.k ? 'liked' : ''}" aria-label="${post.k ? 'Batal suka' : 'Suka'}" title="${post.k ? 'Batal suka' : 'Suka'}" onclick="fLike(${index})">${I('heart',24,post.k)}</button><span class="post-action-count-group"><button type="button" class="post-action-btn" aria-label="Lihat komentar" title="Komentar" onclick="openFeedComments(${index})">${I('msg',24)}</button>${comments.length ? `<span class="post-action-count">${comments.length}</span>` : ''}</span><button type="button" class="post-action-btn" aria-label="Bagikan postingan" title="Bagikan" onclick="fShare(${index})">${I('send',24)}</button></div><button type="button" class="post-action-btn bookmark-btn ${post.saved ? 'saved' : ''}" aria-label="${post.saved ? 'Hapus dari simpanan' : 'Simpan postingan'}" title="${post.saved ? 'Hapus dari simpanan' : 'Simpan'}" onclick="fSavePost(${index})">${I('bookmark',24,post.saved)}</button></div>
             ${post.l > 0 ? `<div class="liked-by-line">${post.l === 1 ? '1 suka' : `Disukai oleh <b>Iqbal</b> dan <b>${post.l - 1} lainnya</b>`}</div>` : ''}
             ${captionMarkup}
             <div class="feed-post-footer"><button type="button" class="comments-toggle-link" onclick="openFeedComments(${index})">Lihat semua ${comments.length} komentar</button>${latestCommentMarkup}<time class="feed-post-time">${formatFeedPostTime(post.t ?? Date.now())}</time></div>

@@ -120,9 +120,16 @@ export async function signIn(email, password) {
 }
 
 export async function signInWithGoogle() {
+  const configuredRedirect = import.meta.env.VITE_AUTH_REDIRECT_URL?.trim()
+  const redirectTo = configuredRedirect || `${window.location.origin}${import.meta.env.BASE_URL}`
   const { data, error } = await client().auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.origin },
+    options: {
+      redirectTo,
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
   })
   if (error) throw new Error(error.message)
   return data

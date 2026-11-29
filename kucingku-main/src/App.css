@@ -22,6 +22,14 @@
   padding-bottom: 0;
 }
 
+#prototype-root.auth-screen #au {
+  scrollbar-width: none;
+}
+
+#prototype-root.auth-screen #au::-webkit-scrollbar {
+  display: none;
+}
+
 #prototype-root #nv {
   z-index: 1200 !important;
   background: #fff;
@@ -4288,8 +4296,7 @@ body.native-app #ph {
 #prototype-root .community-panel .post-media-container {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 5;
-  max-height: 420px;
+  aspect-ratio: 1 / 1;
   margin: 0;
   overflow: hidden;
   border-radius: 0;
@@ -4330,6 +4337,30 @@ body.native-app #ph {
   border-radius: 0;
   object-fit: cover;
   scroll-snap-align: start;
+}
+
+#prototype-root .community-panel .feed-gallery-dots {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 0 2px;
+}
+
+#prototype-root .community-panel .feed-gallery-dots .gdot,
+#prototype-root .community-panel .feed-gallery-dots .gdot.active {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+#prototype-root .community-panel .feed-gallery-dots .gdot {
+  background: #d1d5db;
+}
+
+#prototype-root .community-panel .feed-gallery-dots .gdot.active {
+  background: #2563eb;
 }
 
 #prototype-root .community-panel .gallery-badge {
@@ -4404,6 +4435,18 @@ body.native-app #ph {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+#prototype-root .community-panel .post-action-count-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#prototype-root .community-panel .post-action-count {
+  color: #0f172a;
+  font-size: 12px;
+  line-height: 1;
 }
 
 #prototype-root .community-panel .post-action-bar .post-action-btn {

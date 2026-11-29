@@ -731,6 +731,17 @@ window.gizSave=()=>{const g=gz(cat());Object.assign(g,{kind:v('gk'),brand:v('gb'
 P.cam='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8';
 const fid=window.fid=n=>String(n).padStart(8,'0'),pawI=z=>paw.replace('<svg','<svg width="'+z+'" height="'+z+'"');
 S.idn=0;S.cats.forEach(c=>{c.id=++S.idn});
+const nextCatId=()=>{
+  const used=new Set();
+  let max=Number.isSafeInteger(Number(S.idn))?Math.max(0,Number(S.idn)):0;
+  (S.cats||[]).forEach(c=>[c.id,c.catCode].forEach(value=>{
+    const id=Number(value);
+    if(Number.isSafeInteger(id)&&id>0){used.add(id);max=Math.max(max,id)}
+  }));
+  let next=max+1;
+  while(used.has(next))next++;
+  return next;
+};
 const av2=window.av2=(c,i,z)=>c.photo?`<img src="${c.photo}" alt="" style="width:${z}px;height:${z}px;border-radius:50%;object-fit:cover;flex:none${z>60?';margin:auto;display:block':''}">`:av(c,i,z);
 
 /* ---- foto: ambil dari kamera/galeri, potong persegi, kecilkan ---- */
@@ -797,13 +808,13 @@ addCat=function(i){
   const c=S.cats[i]||{};CP={photo:c.photo||null};
   open_(`<h2 style="margin-bottom:14px">${c.n?'Edit':'Tambah'} kucing</h2>
   <div class="up"><div class="upv" id="upv">${pvh(CP.photo)}</div><div style="flex:1;min-width:0"><label class="btn o s" style="margin:0;cursor:pointer">${I('cam',14)} Pilih / ganti foto<input type="file" accept="image/*" style="display:none" onchange="formPhoto(this)"></label><button class="btn s d" id="rmp" style="margin-top:8px;${CP.photo?'':'display:none'}" onclick="dropPhoto()">Hapus foto</button><div class="m" style="font-size:12px;margin-top:8px">Dari kamera atau galeri</div></div></div>
-  <div class="idbox"><span>Nomor ID kucing</span><b>${fid(c.catCode||c.id||S.idn+1)}</b></div>
+  <div class="idbox"><span>Nomor ID kucing</span><b>${fid(c.catCode||c.id||nextCatId())}</b></div>
   ${F('n','Nama')}${F('r','Ras')}${SEL('g','Jenis kelamin',['Betina','Jantan'])}${F('bd','Tanggal lahir','date')}${F('w','Berat (kg)','number','step="0.1"')}${F('col','Warna bulu')}${SEL('ste','Sterilisasi',['Sudah','Belum'])}${F('al','Alergi')}${F('chip','No. microchip')}<button class="btn w" onclick="saveCat(${i===undefined?-1:i})">Simpan</button>`);
   if(c.n){['n','r','g','bd','w','col','al','chip'].forEach(k=>{const e=$('#'+k);if(e)e.value=(c[k]&&c[k]!='-')?c[k]:''});$('#ste').value=c.ste?'Sudah':'Belum'}
 };
 saveCat=function(i){
   const d=v('bd'),o={n:v('n')||'Kucing baru',r:v('r')||'Domestik',g:v('g'),bd:d||'-',w:+v('w')||3,col:v('col')||'-',ste:v('ste')=='Sudah'?1:0,al:v('al')||'-',chip:v('chip')||'-',a:d?Math.max(0,Math.floor((Date.now()-new Date(d))/31557600000))+' th':'-',photo:CP.photo,catCode:S.cats[i]?.catCode,trackingId:S.cats[i]?.trackingId||crypto.randomUUID()};
-  if(i>=0)Object.assign(S.cats[i],o);else{o.id=++S.idn;S.cats.push(o);S.cur=S.cats.length-1}
+  if(i>=0)Object.assign(S.cats[i],o);else{o.id=nextCatId();S.idn=o.id;S.cats.push(o);S.cur=S.cats.length-1}
   cl_();R();toast('Profil tersimpan'+(i<0?' · ID '+fid(o.id):''));
 };
 
@@ -918,10 +929,13 @@ window.handleGalleryScroll=function(el,index){
   const currentIdx=Math.min(el.children.length-1,Math.max(0,Math.round(el.scrollLeft/width)));
   const badge=document.querySelector('#gbadge-'+index);
   if(badge)badge.textContent=(currentIdx+1)+'/'+el.children.length;
-  const dots=document.querySelectorAll('#gdots-'+index+' .gdot');
-  dots.forEach((dot,dIdx)=>{
-    dot.classList.toggle('active',dIdx===currentIdx);
-  });
+  const dotsContainer=document.querySelector('#gdots-'+index);
+  if(dotsContainer){
+    dotsContainer.setAttribute('aria-label','Foto '+(currentIdx+1)+' dari '+el.children.length);
+    dotsContainer.querySelectorAll('.gdot').forEach((dot,dIdx)=>{
+      dot.classList.toggle('active',dIdx===currentIdx);
+    });
+  }
 };
 
 const formatHashtags=(text)=>{
