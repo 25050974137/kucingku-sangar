@@ -305,6 +305,12 @@ function addTrackerMapControls(map) {
   L.DomEvent.disableScrollPropagation(controls)
   const buttons = [
     {
+      label: 'Atur titik rumah atau Zona Aman',
+      className: 'tracker-map-control',
+      content: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.2 12 4l9 7.2"/><path d="M5.5 10v10h13V10"/><path d="M9.5 20v-6h5v6"/></svg>',
+      action: () => window.startTrackerZoneMapSelection?.(),
+    },
+    {
       label: 'Pusatkan lokasi kucing',
       className: 'tracker-map-control',
       content: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 10 4l4 10 6 6-16 0Z"/><path d="m10 4 4 10"/></svg>',
@@ -2396,6 +2402,13 @@ function App() {
         state.trackerZoneSettingsOpen = !state.trackerZoneSettingsOpen
         window.R()
       }
+      window.startTrackerZoneMapSelection = () => {
+        state.trackerZoneSettingsOpen = true
+        state.zone.on = 1
+        saveState(state)
+        window.R()
+        window.toast('Ketuk titik pada peta untuk menetapkan rumah atau Zona Aman.')
+      }
       window.setTrackerHomeZone = (radius) => {
         const selectedRadius = Number(radius)
         if (!Number.isFinite(selectedRadius) || selectedRadius < 50 || selectedRadius > 500) return
@@ -2685,6 +2698,7 @@ function App() {
         updateTrackerZoneLabel(state.zone.center, nextRadius)
         const label = document.querySelector('.tracker-zone-value')
         if (label) label.textContent = `${nextRadius} m`
+        saveState(state)
         saveState(state)
       }
       window.setTrackerHeightLimit = (height) => {
@@ -2978,6 +2992,11 @@ function App() {
         const keamanan = `<div class="tracker-panel-content tracker-security-panel">
           <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Batas Zona Aman</b><p>Peringatkan saat kucing keluar dari area rumah.</p></div><label class="tracker-toggle"><input type="checkbox" ${state.zone?.on ? 'checked' : ''} onchange="setTrackerSafety('zone',this.checked)"><span></span><i class="sr-only">Aktifkan batas zona aman</i></label></div>
             <label class="tracker-range-label">Radius <b class="tracker-zone-value">${Number(state.zone?.r || 100)} m</b></label><input type="range" min="50" max="500" step="10" value="${Number(state.zone?.r || 100)}" oninput="setTrackerZoneRadius(this.value)"><small>50 m – 500 m</small>
+            <div class="tracker-zone-location-actions">
+              <button type="button" class="btn o" onclick="setTrackerHomeZone(${Number(state.zone?.r || 100)})">Gunakan Lokasi HP Ini</button>
+              <button type="button" class="btn o" onclick="startTrackerZoneMapSelection()">Pilih Titik di Peta</button>
+            </div>
+            ${validNavigationPoint(state.zone?.center) ? `<small>Lokasi rumah saat ini: ${Number(state.zone.center.latitude).toFixed(5)}, ${Number(state.zone.center.longitude).toFixed(5)}</small>` : '<small>Lokasi rumah belum ditentukan.</small>'}
           </article>
           <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Peringatan Ketinggian</b><p>Kirim peringatan jika kucing diam di tempat tinggi (&gt; 30 detik).</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerHeightAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('height',this.checked)"><span></span><i class="sr-only">Aktifkan peringatan ketinggian</i></label></div>
             <label class="tracker-range-label">Batas Tinggi <b class="tracker-height-value">${Number(state.trackerHeightLimit || 3).toFixed(1)} m</b></label><input type="range" min="1.5" max="10" step="0.5" value="${Number(state.trackerHeightLimit || 3)}" oninput="setTrackerHeightLimit(this.value)"><small>1,5 m – 10,0 m</small>
@@ -3063,8 +3082,14 @@ function App() {
         }
       }
       window.setSafeZoneCenterFromMap = (latitude, longitude) => {
-        state.zone.center = { latitude, longitude }
+        state.zone.center = {
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+        }
+        state.zone.on = 1
         state.gpsDistance = 0
+        state.trackerZoneSettingsOpen = false
+        saveState(state)
         window.R()
         window.toast('Pusat zona aman diperbarui dari peta.')
       }
