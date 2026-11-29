@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Capacitor } from '@capacitor/core'
 import L from 'leaflet'
 import prototypeHtml from '../KucingKu (8).html?raw'
-import { distanceMeters, summarizeTrackerMovement } from './trackerMetrics.js'
+import { distanceMeters, formatGpsAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
 import {
   getSession,
   deleteCommunityLikes,
@@ -1506,6 +1506,7 @@ function App() {
         accuracy: Number(row.accuracy),
         battery_percent: row.battery_percent == null ? null : Number(row.battery_percent),
         altitude: row.altitude == null ? null : Number(row.altitude),
+        altitude_gps: row.altitude_gps == null ? null : Number(row.altitude_gps),
         speed: row.speed == null ? null : Number(row.speed),
         heading: row.heading == null ? null : Number(row.heading),
       })
@@ -2085,15 +2086,18 @@ function App() {
             (position) => {
               if (!state.trackerTransmitting || generation !== trackerTransmitterGeneration) return
               let relativeAltitude = null
+              let gpsAltitude = null
               if (Number.isFinite(position.coords.altitude)) {
                 trackerTransmitterAltitudeBaseline ??= position.coords.altitude
                 relativeAltitude = position.coords.altitude - trackerTransmitterAltitudeBaseline
+                gpsAltitude = position.coords.altitude
               }
               trackerTransmitterPoint = {
                 latitude: position.coords.latitude,
                 longitude: position.coords.longitude,
                 accuracy: position.coords.accuracy,
                 altitude: relativeAltitude,
+                altitudeGps: gpsAltitude,
                 speed: position.coords.speed,
                 heading: position.coords.heading,
               }
@@ -2802,9 +2806,7 @@ function App() {
             : 'Belum tersedia'
           : `${movement.speedMetersPerSecond.toFixed(1)} m/s${movement.speedEstimated ? ' · perkiraan' : ''}`
         const directionLabel = movement.direction ?? 'Belum tersedia'
-        const altitudeLabel = point?.altitude == null || !Number.isFinite(Number(point.altitude))
-          ? 'Belum tersedia'
-          : `≈${Math.round(Number(point.altitude))} mdpl`
+        const altitudeLabel = formatGpsAltitude(point)
         const accuracyLabel = point?.accuracy == null || !Number.isFinite(Number(point.accuracy))
           ? 'Belum tersedia'
           : `±${Math.round(Number(point.accuracy))} m`

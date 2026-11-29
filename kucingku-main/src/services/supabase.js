@@ -233,7 +233,7 @@ export async function loadAppData(userId) {
 }
 
 const catLocationColumns =
-  'id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,altitude,speed,heading,created_at'
+  'id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,altitude,altitude_gps,speed,heading,created_at'
 const catLiveLocationColumns = `${catLocationColumns},history_saved`
 
 export async function insertCatLocation(userId, catId, point, forceHistory = false) {
@@ -249,6 +249,7 @@ export async function insertCatLocation(userId, catId, point, forceHistory = fal
       p_speed: point.speed,
       p_heading: point.heading,
       p_force_history: forceHistory,
+      p_altitude_gps: point.altitudeGps,
     }),
   )
   if (!rows[0]) throw new Error('Lokasi terkini gagal disimpan.')
@@ -318,6 +319,7 @@ export async function insertPairedCatLocation(pairingCode, point, forceHistory =
       p_speed: point.speed,
       p_heading: point.heading,
       p_force_history: forceHistory,
+      p_altitude_gps: point.altitudeGps,
     }),
   )
   if (!rows[0]) throw new Error('Lokasi terkini perangkat gagal disimpan.')

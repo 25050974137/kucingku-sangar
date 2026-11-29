@@ -1,5 +1,11 @@
 const directions = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut']
 
+export function formatGpsAltitude(point) {
+  const altitude = point?.altitude_gps
+  if (altitude == null || !Number.isFinite(Number(altitude))) return 'Belum tersedia'
+  return `≈${Math.round(Number(altitude))} mdpl`
+}
+
 export function distanceMeters(first, second) {
   const radians = (degrees) => (degrees * Math.PI) / 180
   const latitudeDelta = radians(second.latitude - first.latitude)
