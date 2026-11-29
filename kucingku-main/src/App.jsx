@@ -2438,8 +2438,7 @@ function App() {
         if (state.trackerRole === 'monitor') window.startTrackerNavigation()
       }
       window.connectTrackerPairingFromSecondary = () => {
-        state.trackerPairingInput = state.trackerPairingSecondaryInput || ''
-        return window.connectTrackerPairing()
+        return window.connectTrackerPairing(state.trackerPairingSecondaryInput)
       }
       window.setTrackerPairingInput = (target, input) => {
         const value = String(input.value ?? '').replace(/\D/g, '').slice(0, 6)
@@ -2542,8 +2541,8 @@ function App() {
           window.R()
         }
       }
-      window.connectTrackerPairing = async () => {
-        const code = state.trackerPairingInput?.trim()
+      window.connectTrackerPairing = async (submittedCode = state.trackerPairingInput) => {
+        const code = submittedCode?.trim()
         if (!/^\d{6}$/.test(code || '')) {
           window.toast('Masukkan kode pairing yang terdiri dari 6 angka.')
           return
