@@ -28,6 +28,7 @@ import {
   consumeTrackerDeviceCommands,
   persistAppData,
   signIn,
+  signInWithGoogle,
   signOut,
   signUp,
   sendDirectMessage,
@@ -119,10 +120,12 @@ let trackerMapElement
 let trackerMapResizeObserver
 let trackerInitialFitComplete = false
 let trackerCameraMode = 'auto'
+let trackerMapPerspective = false
 let trackerMapMiniMode = false
 let trackerMarker
 let trackerMarkerPhoto
 let trackerZoneCircle
+let trackerZoneLabel
 let trackerHomeMarker
 let trackerRouteLine
 let trackerHeightMarkers = []
@@ -136,6 +139,8 @@ let trackerCenterButton
 
 const mapTargetSvg =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>'
+const googleLogoSvg =
+  '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.62 5.91c4.45-4.1 7.14-10.14 7.14-17.56Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.89l-7.62-5.91c-2.12 1.43-4.83 2.28-8.28 2.28-6.26 0-11.57-4.22-13.47-9.91l-7.97 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>'
 
 function addMapOverlayButton(map, className, label, content, onClick) {
   const button = document.createElement('button')
@@ -159,6 +164,7 @@ function removeTrackerMap() {
   trackerMapResizeObserver = undefined
   trackerInitialFitComplete = false
   trackerCameraMode = 'auto'
+  trackerMapPerspective = false
   trackerMap?.remove()
   trackerTileFallbackUsed = false
   trackerCenterButton?.remove()
@@ -168,6 +174,7 @@ function removeTrackerMap() {
   trackerMarker = undefined
   trackerMarkerPhoto = undefined
   trackerZoneCircle = undefined
+  trackerZoneLabel = undefined
   trackerHomeMarker = undefined
   trackerRouteLine = undefined
   trackerHeightMarkers = []
@@ -297,24 +304,95 @@ function addTrackerMapControls(map) {
   L.DomEvent.disableClickPropagation(controls)
   L.DomEvent.disableScrollPropagation(controls)
   const buttons = [
-    ['Pusatkan lokasi kucing', 'target', () => window.centerTrackerMap?.()],
-    ['Pusatkan lokasi saya', 'user', () => window.centerTrackerMyLocation?.()],
+    {
+      label: 'Pusatkan lokasi kucing',
+      className: 'tracker-map-control',
+      content: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 10 4l4 10 6 6-16 0Z"/><path d="m10 4 4 10"/></svg>',
+      action: () => window.centerTrackerMap?.(),
+    },
+    {
+      label: 'Perbesar peta',
+      className: 'tracker-map-control is-zoom-control',
+      content: '<span aria-hidden="true">+</span>',
+      action: () => map.zoomIn(),
+    },
+    {
+      label: 'Aktifkan mode perspektif 3D',
+      className: 'tracker-map-control is-mode-control',
+      content: '<span aria-hidden="true">3D</span>',
+      action: (button) => {
+        trackerMapPerspective = !trackerMapPerspective
+        map.getContainer().classList.toggle('is-perspective', trackerMapPerspective)
+        button.classList.toggle('is-active', trackerMapPerspective)
+        button.setAttribute('aria-pressed', String(trackerMapPerspective))
+        button.setAttribute(
+          'aria-label',
+          trackerMapPerspective ? 'Matikan mode perspektif 3D' : 'Aktifkan mode perspektif 3D',
+        )
+        button.title = button.getAttribute('aria-label')
+      },
+    },
+    {
+      label: 'Reset tampilan dan pusatkan lokasi',
+      className: 'tracker-map-control',
+      content: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.2 5-5 2.2 2.2-5z" fill="#ef4444" stroke="#ef4444"/><path d="m8.4 15.6 5-2.2 2.2-5" stroke="#64748b"/></svg>',
+      action: () => {
+        trackerMapPerspective = false
+        map.getContainer().classList.remove('is-perspective')
+        const modeButton = controls.querySelector('.is-mode-control')
+        modeButton?.classList.remove('is-active')
+        modeButton?.setAttribute('aria-pressed', 'false')
+        const target = trackerHomeMarker?.getLatLng()
+          ?? trackerUserMarker?.getLatLng()
+          ?? trackerMarker?.getLatLng()
+        if (!target) return
+        trackerCameraMode = trackerHomeMarker ? 'auto' : trackerUserMarker ? 'user' : 'cat'
+        map.flyTo(target, Math.max(13, map.getZoom()), { duration: 0.6 })
+      },
+    },
   ]
-  buttons.forEach(([label, icon, action]) => {
+  buttons.forEach(({ label, className, content, action }) => {
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = 'tracker-map-control'
+    button.className = className
     button.setAttribute('aria-label', label)
     button.title = label
-    const path = icon === 'target'
-      ? '<circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="2"/>'
-      : '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'
-    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`
-    button.addEventListener('click', action)
+    if (className.includes('is-mode-control')) button.setAttribute('aria-pressed', 'false')
+    button.innerHTML = content
+    button.addEventListener('click', () => action(button))
     controls.append(button)
   })
   map.getContainer().append(controls)
   trackerMapControls = controls
+}
+
+function updateTrackerZoneLabel(center, radius) {
+  if (!trackerMap || !validNavigationPoint(center)) {
+    trackerZoneLabel?.remove()
+    trackerZoneLabel = undefined
+    return
+  }
+  const position = [
+    Number(center.latitude) - Number(radius) / 111320,
+    Number(center.longitude),
+  ]
+  const icon = L.divIcon({
+    className: 'tracker-zone-label-marker',
+    html: `<span class="tracker-zone-label">${escapeHtml(`Zona Aman • ${Math.round(radius)}m`)}</span>`,
+    iconSize: [150, 26],
+    iconAnchor: [75, 0],
+  })
+  if (trackerZoneLabel) {
+    trackerZoneLabel.setLatLng(position)
+    trackerZoneLabel.setIcon(icon)
+    return
+  }
+  trackerZoneLabel = L.marker(position, {
+    icon,
+    interactive: false,
+    keyboard: false,
+    zIndexOffset: 500,
+  }).addTo(trackerMap)
 }
 
 function updateTrackerMapControls(trailEnabled, zoneSettingsOpen, zoneRadius, hasHomeZone) {
@@ -447,31 +525,31 @@ function syncTrackerMap(
         trackerZoneCircle.setLatLng(zoneCoordinates)
         trackerZoneCircle.setRadius(zoneRadius)
         trackerZoneCircle.setStyle({
-          color: '#2563eb',
-          fillColor: '#3b82f6',
-          fillOpacity: 0.14,
+          color: '#3b82f6',
+          fillColor: '#60a5fa',
+          fillOpacity: 0.16,
           weight: 1.5,
         })
-        const label = `Zona Aman • ${Math.round(zoneRadius)}m`
-        if (trackerZoneCircle.getTooltip()) trackerZoneCircle.setTooltipContent(label)
-        else trackerZoneCircle.bindTooltip(label, { className: 'tracker-zone-tooltip' })
       } else {
         trackerZoneCircle = L.circle(zoneCoordinates, {
           radius: zoneRadius,
-          color: '#2563eb',
-          fillColor: '#3b82f6',
-          fillOpacity: 0.14,
+          color: '#3b82f6',
+          fillColor: '#60a5fa',
+          fillOpacity: 0.16,
           weight: 1.5,
           interactive: !centerOnPoint,
-        }).addTo(trackerMap).bindTooltip(`Zona Aman • ${Math.round(zoneRadius)}m`, { className: 'tracker-zone-tooltip' })
+        }).addTo(trackerMap)
         trackerHomeMarker = L.marker(zoneCoordinates, {
           icon: createTrackerHomeIcon(),
           interactive: false,
         }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
       }
+      updateTrackerZoneLabel(zoneCenter, zoneRadius)
     } else if (trackerZoneCircle) {
       trackerZoneCircle.remove()
       trackerZoneCircle = undefined
+      trackerZoneLabel?.remove()
+      trackerZoneLabel = undefined
     }
     if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
       if (trackerHomeMarker) trackerHomeMarker.setLatLng(zoneCoordinates)
@@ -570,12 +648,13 @@ function syncTrackerMap(
   if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
     trackerZoneCircle = L.circle(zoneCoordinates, {
       radius: zoneRadius,
-      color: '#2563eb',
-      fillColor: '#3b82f6',
-      fillOpacity: 0.14,
+      color: '#3b82f6',
+      fillColor: '#60a5fa',
+      fillOpacity: 0.16,
       weight: 1.5,
       interactive: !centerOnPoint,
-    }).addTo(trackerMap).bindTooltip(`Zona Aman • ${Math.round(zoneRadius)}m`, { className: 'tracker-zone-tooltip' })
+    }).addTo(trackerMap)
+    updateTrackerZoneLabel(zoneCenter, zoneRadius)
     trackerHomeMarker = L.marker(zoneCoordinates, {
       icon: createTrackerHomeIcon(),
       interactive: false,
@@ -2531,6 +2610,7 @@ function App() {
         const nextRadius = Math.min(500, Math.max(50, Number(radius) || 100))
         state.zone.r = nextRadius
         if (trackerZoneCircle) trackerZoneCircle.setRadius(nextRadius)
+        updateTrackerZoneLabel(state.zone.center, nextRadius)
         const label = document.querySelector('.tracker-zone-value')
         if (label) label.textContent = `${nextRadius} m`
         saveState(state)
@@ -2860,9 +2940,6 @@ function App() {
               </div>`
         const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]
         const tabContent = tabsContent[Number(state.trackerPanelTab) || 0]
-        const photo = cat?.photo
-          ? `<img src="${escapeHtml(cat.photo)}" alt="" class="tracker-status-photo">`
-          : `<span class="tracker-status-photo tracker-status-initial">${escapeHtml(String(catName).slice(0, 1).toUpperCase())}</span>`
         const distancePill = `<div class="tracker-distance-pill">${distance === null ? 'Jarak Anda —' : `${formatDistance(distance)} dari Anda`}</div>`
         const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
           ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
@@ -2871,18 +2948,18 @@ function App() {
         return `<main class="tracker-page app-page${sheetMinimized ? ' is-sheet-minimized' : ''}">
           <div class="tracker-map-wrap">
             ${window.mapv()}
-            <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
+            <div class="tracker-status-pill ${statusClass}" role="status"><span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b><span class="tracker-status-battery" aria-label="Baterai ${escapeHtml(battery)}">${trackerIcon('battery', 'tracker-icon-green')}<small>${escapeHtml(battery)}</small></span></div>
           </div>
           ${distancePill}
           <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan" ${sheetMinimized ? 'inert aria-hidden="true"' : ''}>
             <button type="button" class="tracker-sheet-handle" aria-label="${sheetMinimized ? 'Tampilkan panel Lacak' : 'Sembunyikan panel Lacak'}" aria-controls="tracker-sheet-content" aria-expanded="${!sheetMinimized}" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span></button>
-            <div id="tracker-sheet-content" class="tracker-sheet-content">
+            ${sheetMinimized ? '' : `<div id="tracker-sheet-content" class="tracker-sheet-content">
               ${trackerCatSwitcher}
               <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
               <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
-            </div>
+            </div>`}
           </section>
-          ${sheetMinimized ? '<button type="button" class="tracker-sheet-dock" aria-label="Tampilkan Panel Lacak" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span><span>Tampilkan Panel Lacak</span></button>' : ''}
+          ${sheetMinimized ? '<button type="button" class="tracker-sheet-dock" aria-label="Tampilkan panel Lacak" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span></button>' : ''}
           ${isTransmitter ? `<div class="tracker-transmitter-live" role="status"><span>Mode Kalung ${state.trackerTransmitting ? 'aktif' : 'dijeda'}</span><span>${escapeHtml(transmitterCoordinates || 'Menunggu GPS')}</span></div>` : ''}
         </main>`
       }
@@ -3089,6 +3166,24 @@ function App() {
 
       window.auth = (mode = 0) => {
         originalAuth(mode)
+        const authOverlay = document.querySelector('#au')
+        const submitButton = authOverlay?.querySelector('.btn.w')
+        if (submitButton) {
+          const separator = document.createElement('div')
+          separator.className = 'auth-google-divider'
+          separator.textContent = 'atau'
+          const googleButton = document.createElement('button')
+          googleButton.type = 'button'
+          googleButton.className = 'auth-google-button'
+          googleButton.innerHTML = `${googleLogoSvg}<span>${mode ? 'Daftar dengan Google' : 'Masuk dengan Google'}</span>`
+          googleButton.addEventListener('click', () => window.googleAuth())
+          const errorMessage = document.createElement('p')
+          errorMessage.className = 'auth-google-error'
+          errorMessage.setAttribute('role', 'alert')
+          submitButton.insertAdjacentElement('afterend', separator)
+          separator.insertAdjacentElement('afterend', googleButton)
+          googleButton.insertAdjacentElement('afterend', errorMessage)
+        }
         syncBottomNavigation()
       }
 
@@ -3158,6 +3253,30 @@ function App() {
           await initializeForUser(state, result.user)
         } catch (error) {
           showError(error)
+        }
+      }
+
+      window.googleAuth = async () => {
+        const button = document.querySelector('#au .auth-google-button')
+        const errorMessage = document.querySelector('#au .auth-google-error')
+        if (!button || button.disabled) return
+        const label = button.querySelector('span')
+        const defaultLabel = label?.textContent ?? 'Masuk dengan Google'
+        button.disabled = true
+        button.setAttribute('aria-busy', 'true')
+        if (label) label.textContent = 'Menghubungkan ke Google…'
+        if (errorMessage) errorMessage.textContent = ''
+        try {
+          await signInWithGoogle()
+        } catch (error) {
+          if (errorMessage) {
+            errorMessage.textContent = error instanceof Error
+              ? error.message
+              : 'Tidak dapat memulai autentikasi Google. Coba lagi.'
+          }
+          button.disabled = false
+          button.removeAttribute('aria-busy')
+          if (label) label.textContent = defaultLabel
         }
       }
 

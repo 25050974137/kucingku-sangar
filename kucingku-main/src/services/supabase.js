@@ -119,6 +119,15 @@ export async function signIn(email, password) {
   return data
 }
 
+export async function signInWithGoogle() {
+  const { data, error } = await client().auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.origin },
+  })
+  if (error) throw new Error(error.message)
+  return data
+}
+
 export async function signUp(email, password, fullName) {
   if (!email || !password || !fullName) throw new Error('Nama, email, dan password wajib diisi.')
   const { data, error } = await client().auth.signUp({
