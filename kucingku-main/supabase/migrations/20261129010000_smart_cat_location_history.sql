@@ -292,7 +292,7 @@ grant execute on function public.upsert_owned_cat_live_location(
 ) to authenticated;
 grant execute on function public.insert_paired_cat_location(
   text, double precision, double precision, double precision, double precision,
-  smallint, double precision, double precision, double precision, boolean
+  smallint, double precision, double precision, boolean
 ) to authenticated;
 
 notify pgrst, 'reload schema';
