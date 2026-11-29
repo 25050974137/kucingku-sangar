@@ -290,8 +290,6 @@ function addTrackerMapControls(map) {
   const buttons = [
     ['Pusatkan lokasi kucing', 'target', () => window.centerTrackerMap?.()],
     ['Pusatkan lokasi saya', 'user', () => window.centerTrackerMyLocation?.()],
-    ['Perbesar peta', 'plus', () => map.zoomIn()],
-    ['Perkecil peta', 'minus', () => map.zoomOut()],
   ]
   buttons.forEach(([label, icon, action]) => {
     const button = document.createElement('button')
@@ -301,11 +299,7 @@ function addTrackerMapControls(map) {
     button.title = label
     const path = icon === 'target'
       ? '<circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="2"/>'
-      : icon === 'user'
-        ? '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'
-        : icon === 'plus'
-          ? '<path d="M12 5v14M5 12h14"/>'
-          : '<path d="M5 12h14"/>'
+      : '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'
     button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`
     button.addEventListener('click', action)
     controls.append(button)
@@ -785,6 +779,7 @@ function emptyLegacyData(state) {
   state.trackerAlertStates = {}
   state.trackerConditionStates = {}
   state.trackerPanelTab = 0
+  state.trackerSheetMinimized = false
   state.trackerHistoryRange = 'today'
   state.trackerPairingCode = ''
   state.trackerPairingCatId = null
@@ -821,6 +816,12 @@ function App() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) document.body.classList.add('native-app')
+    const resetTrackerViewport = () => {
+      window.scrollTo(0, 0)
+      const scrollContainer = document.querySelector('#sc')
+      if (scrollContainer) scrollContainer.scrollTop = 0
+    }
+    window.addEventListener('tracker:reset-viewport', resetTrackerViewport)
     let activeUser = null
     let isReady = false
     let saveTimer
@@ -2406,7 +2407,9 @@ function App() {
       }
       window.setTrackerPanelTab = (tab) => {
         if (![0, 1, 2, 3].includes(Number(tab))) return
+        const wasMinimized = Boolean(state.trackerSheetMinimized)
         state.trackerPanelTab = Number(tab)
+        state.trackerSheetMinimized = false
         state.trackerShowTrail = state.trackerPanelTab === 1
         if (state.trackerPanelTab === 3) {
           void window.refreshTrackerPairingStatus()
@@ -2421,6 +2424,12 @@ function App() {
           trackerPairingStatusInterval = undefined
         }
         window.R()
+        if (wasMinimized) window.dispatchEvent(new Event('tracker:reset-viewport'))
+      }
+      window.toggleTrackerSheet = () => {
+        state.trackerSheetMinimized = !state.trackerSheetMinimized
+        window.R()
+        window.dispatchEvent(new Event('tracker:reset-viewport'))
       }
       window.setTrackerHistoryRange = (range) => {
         if (!['today', 'yesterday', 'week'].includes(range)) return
@@ -2875,17 +2884,20 @@ function App() {
         const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
           ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
           : ''
-        return `<main class="tracker-page app-page">
+        const sheetMinimized = Boolean(state.trackerSheetMinimized)
+        return `<main class="tracker-page app-page${sheetMinimized ? ' is-sheet-minimized' : ''}">
           <div class="tracker-map-wrap">
             ${window.mapv()}
             <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
             ${distancePill}
           </div>
           <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan">
-            <div class="tracker-sheet-handle" aria-hidden="true"></div>
-            ${trackerCatSwitcher}
-            <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
-            <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
+            <button type="button" class="tracker-sheet-handle" aria-label="${sheetMinimized ? 'Tampilkan panel Lacak' : 'Sembunyikan panel Lacak'}" aria-controls="tracker-sheet-content" aria-expanded="${!sheetMinimized}" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span></button>
+            <div id="tracker-sheet-content" class="tracker-sheet-content" ${sheetMinimized ? 'inert aria-hidden="true"' : ''}>
+              ${trackerCatSwitcher}
+              <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
+              <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
+            </div>
           </section>
           ${isTransmitter ? `<div class="tracker-transmitter-live" role="status"><span>Mode Kalung ${state.trackerTransmitting ? 'aktif' : 'dijeda'}</span><span>${escapeHtml(transmitterCoordinates || 'Menunggu GPS')}</span></div>` : ''}
         </main>`
@@ -3182,12 +3194,16 @@ function App() {
         ) {
           stopTrackerNavigation(false)
         }
+        const trackerPageWasOpen = Boolean(document.querySelector('.tracker-page'))
         const previousTrackerMap = document.querySelector('#tracker-live-map')
         const previousClinicTabRoot = document.querySelector('#clinic-map-tab-root')
         const previousTrackerDetails = document.querySelector('.tracker-details')
         const trackerDetailsOpen = previousTrackerDetails?.open ?? false
         const result = originalRender(...args)
         syncBottomNavigation()
+        if (!trackerPageWasOpen && document.querySelector('.tracker-page')) {
+          window.dispatchEvent(new Event('tracker:reset-viewport'))
+        }
         const renderedTrackerMap = document.querySelector('#tracker-live-map')
         const renderedClinicTabRoot = document.querySelector('#clinic-map-tab-root')
         const renderedTrackerDetails = document.querySelector('.tracker-details')
@@ -3448,6 +3464,7 @@ function App() {
         legacyState.trackerHeightLimit = Math.min(10, Math.max(1.5, Number(savedSafety.heightLimit) || 3))
         legacyState.trackerFallAlertOn = savedSafety.fallOn !== false
         legacyState.trackerPanelTab = 0
+        legacyState.trackerSheetMinimized = false
         legacyState.trackerHistoryRange = 'today'
         try {
           const savedPairing = JSON.parse(window.localStorage.getItem('kk-tracker-pairing') || 'null')
@@ -4731,6 +4748,7 @@ function App() {
 
     return () => {
       window.clearTimeout(saveTimer)
+      window.removeEventListener('tracker:reset-viewport', resetTrackerViewport)
       cleanup()
       document.body.classList.remove('native-app')
       delete window.__kkLegacyReady
