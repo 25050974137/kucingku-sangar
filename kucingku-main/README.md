@@ -31,6 +31,8 @@ Tab Lacak memakai profil kucing aktif, bukan input ID manual. Untuk simulasi dua
 3. Kode berlaku 10 menit dan hanya dapat digunakan sekali. Jika kode gagal atau sudah dipakai, buat kode baru. Setelah 5 percobaan gagal, tunggu 15 menit sebelum mencoba lagi.
 4. Setelah tersambung, HP 2 otomatis meminta izin lokasi dan mulai mengirim GPS. Izinkan akses lokasi di browser; jika izin sebelumnya ditolak, aktifkan kembali izin lokasi lalu tekan **Jadikan HP Ini Sebagai Kalung**.
 
+Jika Supabase menampilkan `column reference "cat_id" is ambiguous`, jalankan migrasi `20261129020000_fix_cat_live_location_conflict.sql` di SQL Editor Supabase.
+
 ## Komunitas › Klinik
 
 Peta Klinik memakai Leaflet dengan tile OpenStreetMap (atribusi ditampilkan pada peta). URL tile dapat diganti melalui `VITE_MAP_TILE_URL` di `.env`, misalnya ke penyedia tile gratis lain sesuai syarat penggunaan penyedia tersebut. Photon menyediakan saran lokasi; pencarian langsung memakai Photon dengan fallback ke Nominatim. Pencarian tempat menggunakan Overpass. Semua permintaan Photon, Nominatim, dan Overpass dijalankan melalui Supabase Edge Function `places-proxy`, yang memerlukan sesi pengguna. Nominatim dibatasi ke Indonesia dan dijadwalkan maksimal satu permintaan per detik; permintaan proxy pengguna dibatasi 60 per menit. Hasil Overpass disimpan di `places_cache` selama 24 jam.
