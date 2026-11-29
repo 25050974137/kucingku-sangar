@@ -8,9 +8,11 @@
 }
 
 #prototype-root #sc:has(.tracker-page) {
-  padding-right: 0;
-  padding-bottom: 0;
-  padding-left: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
@@ -6172,9 +6174,10 @@ body.native-app #ph {
   gap: 0;
   width: 100%;
   box-sizing: border-box;
-  height: calc(100vh - 116px - env(safe-area-inset-top, 0px));
-  height: calc(100dvh - 116px - env(safe-area-inset-top, 0px));
-  --tracker-sheet-height: min(62%, 560px);
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100%;
+  --tracker-sheet-height: min(62vh, 560px);
   min-height: 0;
   padding: 0;
   overflow: hidden;
@@ -6184,7 +6187,7 @@ body.native-app #ph {
 
 #prototype-root .tracker-map-wrap {
   position: absolute;
-  inset: 0;
+  inset: 0 0 72px;
   z-index: 1;
   width: 100% !important;
   max-width: 100% !important;
@@ -6319,7 +6322,7 @@ body.native-app #ph {
   position: absolute;
   z-index: 500;
   right: 14px;
-  bottom: calc(var(--tracker-sheet-height) + 10px);
+  bottom: calc(82px + var(--tracker-sheet-height));
   border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.96);
@@ -6382,14 +6385,14 @@ body.native-app #ph {
 #prototype-root .tracker-bottom-sheet {
   position: absolute;
   right: 0;
-  bottom: 0;
+  bottom: 72px;
   left: 0;
   display: flex;
   height: var(--tracker-sheet-height);
   flex: none;
   min-height: 0;
   flex-direction: column;
-  z-index: 800;
+  z-index: 900;
   margin: 0;
   border: 0;
   border-radius: 24px 24px 0 0;
@@ -6401,7 +6404,8 @@ body.native-app #ph {
 }
 
 #prototype-root .tracker-page.is-sheet-minimized .tracker-bottom-sheet {
-  transform: translateY(calc(100% - 44px));
+  transform: translateY(100%);
+  pointer-events: none;
 }
 
 #prototype-root .tracker-sheet-handle {
@@ -6426,6 +6430,29 @@ body.native-app #ph {
   height: 4px;
   border-radius: 999px;
   background: #cbd5e1;
+}
+
+#prototype-root .tracker-sheet-dock {
+  position: absolute;
+  right: 0;
+  bottom: 72px;
+  left: 0;
+  z-index: 950;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: #fff;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.12);
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  touch-action: manipulation;
 }
 
 #prototype-root .tracker-sheet-content {
@@ -6467,19 +6494,19 @@ body.native-app #ph {
 }
 
 #prototype-root .tracker-page.is-sheet-minimized .tracker-distance-pill {
-  bottom: 54px;
+  bottom: 124px;
 }
 
 #prototype-root .tracker-transmitter-live {
   position: absolute;
   z-index: 700;
   right: 14px;
-  bottom: calc(var(--tracker-sheet-height) + 8px);
+  bottom: calc(80px + var(--tracker-sheet-height));
   left: 14px;
 }
 
 #prototype-root .tracker-page.is-sheet-minimized .tracker-transmitter-live {
-  bottom: 54px;
+  bottom: 124px;
 }
 
 #prototype-root .tracker-panel-content {

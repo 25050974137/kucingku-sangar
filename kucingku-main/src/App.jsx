@@ -117,8 +117,9 @@ let trackerMap
 let trackerTileFallbackUsed = false
 let trackerMapElement
 let trackerMapResizeObserver
+let trackerInitialFitComplete = false
+let trackerCameraMode = 'auto'
 let trackerMapMiniMode = false
-let trackerMapFallbackCenter
 let trackerMarker
 let trackerMarkerPhoto
 let trackerZoneCircle
@@ -156,13 +157,14 @@ function addMapOverlayButton(map, className, label, content, onClick) {
 function removeTrackerMap() {
   trackerMapResizeObserver?.disconnect()
   trackerMapResizeObserver = undefined
+  trackerInitialFitComplete = false
+  trackerCameraMode = 'auto'
   trackerMap?.remove()
   trackerTileFallbackUsed = false
   trackerCenterButton?.remove()
   trackerMap = undefined
   trackerMapElement = undefined
   trackerMapMiniMode = false
-  trackerMapFallbackCenter = undefined
   trackerMarker = undefined
   trackerMarkerPhoto = undefined
   trackerZoneCircle = undefined
@@ -239,8 +241,14 @@ function syncTrackerNavigationLayers(
     : []
   if (showUserMarker && userCoordinates.length === 2 && userCoordinates.every(Number.isFinite)) {
     const isNewMarker = !trackerUserMarker
-    if (trackerUserMarker) trackerUserMarker.setLatLng(userCoordinates)
-    else {
+    let userMarkerMoved = isNewMarker
+    if (trackerUserMarker) {
+      const currentCoordinates = trackerUserMarker.getLatLng()
+      userMarkerMoved =
+        currentCoordinates.lat !== userCoordinates[0] ||
+        currentCoordinates.lng !== userCoordinates[1]
+      trackerUserMarker.setLatLng(userCoordinates)
+    } else {
       trackerUserMarker = L.circleMarker(userCoordinates, {
         radius: 5.75,
         color: '#ffffff',
@@ -249,10 +257,11 @@ function syncTrackerNavigationLayers(
         fillOpacity: 1,
       }).addTo(trackerMap)
     }
-    if (isNewMarker && trackerMarker) {
-      trackerMap.fitBounds(
-        [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
-        { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
+    if (trackerCameraMode === 'user' && userMarkerMoved) {
+      trackerMap.flyTo(
+        userCoordinates,
+        isNewMarker ? Math.max(17, trackerMap.getZoom()) : trackerMap.getZoom(),
+        { duration: 0.6 },
       )
     }
   } else if (trackerUserMarker) {
@@ -392,16 +401,12 @@ function syncTrackerMap(
         .filter((coordinate) => coordinate.every(Number.isFinite))
         .reverse()
     : []
-  const fallbackChanged =
-    !trackerMapFallbackCenter ||
-    distanceMeters(trackerMapFallbackCenter, fallbackCenter) > 100
   if (
     trackerMap &&
     trackerMapElement === element &&
     trackerMapMiniMode === centerOnPoint
   ) {
     let markerMoved = false
-    let markerRemoved = false
     if (hasPoint) {
       if (!trackerMarker) {
         trackerMarker = L.marker(coordinates, {
@@ -429,41 +434,13 @@ function syncTrackerMap(
       }
       if (centerOnPoint) {
         trackerMap.setView(coordinates, trackerMap.getZoom(), { animate: false })
-      } else if (
-        catOutsideHomeZone &&
-        !navigationActive &&
-        (!trackerMap.getBounds().contains(coordinates) ||
-          !trackerMap.getBounds().contains(zoneCoordinates))
-      ) {
-        trackerMap.fitBounds([coordinates, zoneCoordinates], {
-          padding: [36, 36],
-          maxZoom: 15,
-          animate: true,
-        })
-      } else if (markerMoved) {
-        const center = trackerMap.getCenter()
-        if (
-          !navigationActive &&
-          distanceMeters(
-            { latitude: center.lat, longitude: center.lng },
-            { latitude: coordinates[0], longitude: coordinates[1] },
-          ) > 100
-        ) {
-          trackerMap.flyTo(coordinates, trackerMap.getZoom(), { duration: 0.8 })
-        }
+      } else if (markerMoved && trackerCameraMode === 'cat') {
+        trackerMap.flyTo(coordinates, trackerMap.getZoom(), { duration: 0.6 })
       }
     } else if (trackerMarker) {
       trackerMarker.remove()
       trackerMarker = undefined
       trackerMarkerPhoto = undefined
-      markerRemoved = true
-    }
-    if (!hasPoint && (markerRemoved || fallbackChanged)) {
-      trackerMap.flyTo(coordinates, Math.max(13, trackerMap.getZoom()), { duration: 0.8 })
-    }
-    trackerMapFallbackCenter = {
-      latitude: Number(fallbackCenter.latitude),
-      longitude: Number(fallbackCenter.longitude),
     }
     if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
       if (trackerZoneCircle) {
@@ -575,10 +552,6 @@ function syncTrackerMap(
     keyboard: !centerOnPoint,
   }).setView(coordinates, hasPoint ? 16 : 13, { animate: false })
   addTrackerTileLayer(trackerMap)
-  trackerMapFallbackCenter = {
-    latitude: Number(fallbackCenter.latitude),
-    longitude: Number(fallbackCenter.longitude),
-  }
   if (hasPoint) {
     trackerMarkerPhoto = catPhoto
     trackerMarkerCritical = Boolean(criticalAlert)
@@ -636,12 +609,20 @@ function syncTrackerMap(
       },
     )
   }
-  if (catOutsideHomeZone && !centerOnPoint) {
-    trackerMap.fitBounds([coordinates, zoneCoordinates], {
-      padding: [36, 36],
-      maxZoom: 15,
-      animate: false,
-    })
+  if (!centerOnPoint && !trackerInitialFitComplete) {
+    trackerInitialFitComplete = true
+    const initialFitBounds = catOutsideHomeZone
+      ? [coordinates, zoneCoordinates]
+      : hasPoint && trackerUserMarker
+        ? [coordinates, trackerUserMarker.getLatLng()]
+        : null
+    if (initialFitBounds) {
+      trackerMap.fitBounds(initialFitBounds, {
+        padding: [36, 36],
+        maxZoom: 16,
+        animate: false,
+      })
+    }
   }
   if (allowZoneCenterSelection) {
     trackerZoneClickHandler = (event) =>
@@ -1273,16 +1254,10 @@ function App() {
       window.stopTrackerNavigation = () => stopTrackerNavigation()
       window.centerTrackerNavigationMap = () => {
         if (!trackerMap) return
-        if (trackerMarker && trackerUserMarker) {
-          trackerMap.fitBounds(
-            [trackerMarker.getLatLng(), trackerUserMarker.getLatLng()],
-            { padding: [36, 36], maxZoom: 16, animate: true, duration: 0.8 },
-          )
-        } else if (trackerUserMarker) {
-          trackerMap.flyTo(trackerUserMarker.getLatLng(), Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
-        } else if (trackerMarker) {
-          trackerMap.flyTo(trackerMarker.getLatLng(), Math.max(16, trackerMap.getZoom()), { duration: 0.8 })
-        }
+        const target = trackerUserMarker?.getLatLng() ?? trackerMarker?.getLatLng()
+        if (!target) return
+        trackerCameraMode = trackerUserMarker ? 'user' : 'cat'
+        trackerMap.flyTo(target, 17, { duration: 0.6 })
       }
       window.centerTrackerMyLocation = () => {
         const point = state.trackerNavigationPosition || state.gpsPosition
@@ -1291,6 +1266,7 @@ function App() {
             window.toast('GPS tidak didukung perangkat ini.')
             return
           }
+          trackerCameraMode = 'user'
           locationPermissionDenied = false
           state.gpsError = ''
           state.st[1] = 1
@@ -1299,24 +1275,31 @@ function App() {
           return
         }
         if (trackerMap) {
+          trackerCameraMode = 'user'
           trackerMap.flyTo(
             [Number(point.latitude), Number(point.longitude)],
-            Math.max(16, trackerMap.getZoom()),
-            { duration: 0.8 },
+            17,
+            { duration: 0.6 },
           )
         }
       }
       window.centerTrackerMap = () => {
         if (!trackerMap) return
-        const point =
-          state.trackedPosition ||
-          state.gpsPosition ||
-          state.zone?.center ||
-          DEFAULT_TRACKER_LOCATION
+        const point = validNavigationPoint(state.trackedPosition)
+          ? state.trackedPosition
+          : trackerMarker?.getLatLng()
+        if (!point) {
+          window.toast('Lokasi GPS kucing belum tersedia.')
+          return
+        }
+        trackerCameraMode = 'cat'
         trackerMap.flyTo(
-          [Number(point.latitude), Number(point.longitude)],
-          Math.max(15, trackerMap.getZoom()),
-          { duration: 0.8 },
+          [
+            Number(point.latitude ?? point.lat),
+            Number(point.longitude ?? point.lng),
+          ],
+          17,
+          { duration: 0.6 },
         )
       }
       const showLocationError = (error) => {
@@ -2889,16 +2872,17 @@ function App() {
           <div class="tracker-map-wrap">
             ${window.mapv()}
             <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
-            ${distancePill}
           </div>
-          <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan">
+          ${distancePill}
+          <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan" ${sheetMinimized ? 'inert aria-hidden="true"' : ''}>
             <button type="button" class="tracker-sheet-handle" aria-label="${sheetMinimized ? 'Tampilkan panel Lacak' : 'Sembunyikan panel Lacak'}" aria-controls="tracker-sheet-content" aria-expanded="${!sheetMinimized}" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span></button>
-            <div id="tracker-sheet-content" class="tracker-sheet-content" ${sheetMinimized ? 'inert aria-hidden="true"' : ''}>
+            <div id="tracker-sheet-content" class="tracker-sheet-content">
               ${trackerCatSwitcher}
               <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
               <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
             </div>
           </section>
+          ${sheetMinimized ? '<button type="button" class="tracker-sheet-dock" aria-label="Tampilkan Panel Lacak" onclick="toggleTrackerSheet()"><span class="tracker-sheet-grip" aria-hidden="true"></span><span>Tampilkan Panel Lacak</span></button>' : ''}
           ${isTransmitter ? `<div class="tracker-transmitter-live" role="status"><span>Mode Kalung ${state.trackerTransmitting ? 'aktif' : 'dijeda'}</span><span>${escapeHtml(transmitterCoordinates || 'Menunggu GPS')}</span></div>` : ''}
         </main>`
       }
