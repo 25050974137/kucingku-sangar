@@ -18,6 +18,13 @@ export function distanceMeters(first, second) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
 }
 
+export function trackerPointNeedsSend(previous, next, lastSentAt, now = Date.now()) {
+  if (!previous) return true
+  if (distanceMeters(previous, next) >= 3) return true
+  if (previous.altitude !== next.altitude || previous.altitudeGps !== next.altitudeGps) return true
+  return now - lastSentAt >= 5000
+}
+
 function compassDirection(heading) {
   if (heading === null || heading === undefined || !Number.isFinite(Number(heading))) return null
   const degrees = ((Number(heading) % 360) + 360) % 360

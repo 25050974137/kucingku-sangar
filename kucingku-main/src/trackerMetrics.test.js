@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { distanceMeters, formatSimulatedAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
+import {
+  distanceMeters,
+  formatSimulatedAltitude,
+  summarizeTrackerMovement,
+  trackerPointNeedsSend,
+} from './trackerMetrics.js'
 
 test('formats simulated altitude from HP 2 instead of raw GPS altitude', () => {
   assert.equal(
@@ -78,4 +83,13 @@ test('calculates haversine distance in meters', () => {
   assert.ok(
     Math.abs(distanceMeters({ latitude: 0, longitude: 0 }, { latitude: 0.001, longitude: 0 }) - 111.2) < 0.5,
   )
+})
+
+test('sends an altitude change even when the transmitter has not moved', () => {
+  const previous = { latitude: 0, longitude: 0, altitude: 0.8, altitudeGps: 120 }
+  const next = { ...previous, altitude: 4.2 }
+
+  assert.equal(trackerPointNeedsSend(previous, next, 1000, 1100), true)
+  assert.equal(trackerPointNeedsSend(previous, previous, 1000, 1100), false)
+  assert.equal(trackerPointNeedsSend(previous, previous, 1000, 6000), true)
 })

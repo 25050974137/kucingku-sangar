@@ -3,7 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { Capacitor } from '@capacitor/core'
 import L from 'leaflet'
 import prototypeHtml from '../KucingKu (8).html?raw'
-import { distanceMeters, formatSimulatedAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
+import {
+  distanceMeters,
+  formatSimulatedAltitude,
+  summarizeTrackerMovement,
+  trackerPointNeedsSend,
+} from './trackerMetrics.js'
 import {
   getSession,
   deleteCommunityLikes,
@@ -1967,14 +1972,13 @@ function App() {
           !trackerTransmitterUserId ||
           !state.trackerTransmitting
         ) return
-        const now = Date.now()
-        const movedMeters = trackerTransmitterLastSentPoint
-          ? distanceMeters(trackerTransmitterLastSentPoint, trackerTransmitterPoint)
-          : Infinity
         if (
           trackerTransmitterLastSentAt &&
-          movedMeters < 3 &&
-          now - trackerTransmitterLastSentAt < 5000
+          !trackerPointNeedsSend(
+            trackerTransmitterLastSentPoint,
+            trackerTransmitterPoint,
+            trackerTransmitterLastSentAt,
+          )
         ) return
         const generation = trackerTransmitterGeneration
         const sourcePoint = { ...trackerTransmitterPoint }
@@ -2115,10 +2119,11 @@ function App() {
                   void sendTrackerTransmitterPoint()
                   ensureTrackerTransmitterInterval()
                 } else {
-                  const movedMeters = trackerTransmitterLastSentPoint
-                    ? distanceMeters(trackerTransmitterLastSentPoint, trackerTransmitterPoint)
-                    : Infinity
-                  if (movedMeters >= 3 || Date.now() - trackerTransmitterLastSentAt >= 5000) {
+                  if (trackerPointNeedsSend(
+                    trackerTransmitterLastSentPoint,
+                    trackerTransmitterPoint,
+                    trackerTransmitterLastSentAt,
+                  )) {
                     void sendTrackerTransmitterPoint()
                   }
                 }
