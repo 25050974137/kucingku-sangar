@@ -29,7 +29,7 @@ Tab Lacak memakai profil kucing aktif, bukan input ID manual. Untuk simulasi dua
 1. Di HP 1, buka **Lacak → Perangkat** dan pilih **Buat Kode Pairing untuk HP 2**.
 2. Salin kode yang tampil di HP 1, lalu masukkan ke kolom HP 2 dan tekan **Hubungkan HP Ini**. Status HP 1 akan berubah otomatis.
 3. Kode berlaku 10 menit dan hanya dapat digunakan sekali. Jika kode gagal atau sudah dipakai, buat kode baru. Setelah 5 percobaan gagal, tunggu 15 menit sebelum mencoba lagi.
-4. Setelah tersambung, aktifkan **Jadikan HP Ini Sebagai Kalung** di HP 2 dan izinkan akses lokasi.
+4. Setelah tersambung, HP 2 otomatis meminta izin lokasi dan mulai mengirim GPS. Izinkan akses lokasi di browser; jika izin sebelumnya ditolak, aktifkan kembali izin lokasi lalu tekan **Jadikan HP Ini Sebagai Kalung**.
 
 ## Komunitas › Klinik
 

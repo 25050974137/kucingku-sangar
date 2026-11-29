@@ -2575,7 +2575,10 @@ function App() {
           }))
           state.trackerPairingStatus = { is_connected: true, last_sync_at: null }
           window.toast(`Perangkat terhubung ke ${pairing.cat_name}.`)
-          window.R()
+          startTrackerTransmitter({
+            trackingId: pairing.cat_id,
+            n: pairing.cat_name,
+          })
         } catch (error) {
           showError(error)
         } finally {
@@ -2936,7 +2939,7 @@ function App() {
           : ''
         const deviceTab = state.trackerPairingCode && state.trackerPairingCatId
           ? `<div class="tracker-panel-content">
-              <article class="tracker-device-card"><div class="tracker-device-heading"><div><b>Mode Kalung Aktif</b><span>HP ini mengirim GPS untuk ${escapeHtml(state.trackerPairingCatName || 'kucing')}</span></div><span class="tracker-connected-badge">${state.trackerTransmitting ? 'Live' : 'Siap'}</span></div>
+              <article class="tracker-device-card"><div class="tracker-device-heading"><div><b>${state.trackerTransmitting ? 'Mode Kalung Aktif' : 'Perangkat Terhubung'}</b><span>${state.trackerTransmitting ? 'HP ini sedang mengirim GPS' : 'HP ini siap mengirim GPS'} untuk ${escapeHtml(state.trackerPairingCatName || 'kucing')}</span></div><span class="tracker-connected-badge">${state.trackerTransmitting ? 'Live' : 'Siap'}</span></div>
                 <div class="tracker-device-grid"><div><span>Baterai</span><b>${state.trackerBatteryPercent == null ? '—' : `${state.trackerBatteryPercent}%`}</b></div><div><span>Sinyal GPS</span><b>${escapeHtml(state.trackerSatelliteStatus || 'Mencari…')}</b></div><div><span>Sensor ketinggian</span><b>${Number.isFinite(altitude) ? `GPS ${altitude.toFixed(1)} m` : `Demo ${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m`}</b></div><div><span>Sensor gerak</span><b>${escapeHtml(state.trackerMotionStatus || (state.trackerTransmitting ? 'Aktif' : 'Menunggu'))}</b></div></div>
                 <button type="button" class="btn tracker-device-action ${state.trackerTransmitting ? 'is-stop' : ''}" onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pemantauan' : 'Jadikan HP Ini Sebagai Kalung'}</button>
                 <label class="tracker-range-label">Simulasi ketinggian <b class="tracker-demo-altitude">${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m</b></label><input type="range" min="0" max="10" step="0.1" value="${Number(state.trackerDemoAltitude ?? 0.8)}" oninput="setTrackerDemoValue('altitude',this.value)"><label class="tracker-range-label">Simulasi guncangan <b class="tracker-demo-motion">${Number(state.trackerDemoMotion ?? 0)}%</b></label><input type="range" min="0" max="100" step="1" value="${Number(state.trackerDemoMotion ?? 0)}" oninput="setTrackerDemoValue('motion',this.value)">
