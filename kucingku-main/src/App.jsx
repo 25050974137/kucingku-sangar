@@ -6,6 +6,7 @@ import prototypeHtml from '../KucingKu (8).html?raw'
 import {
   distanceMeters,
   formatSimulatedAltitude,
+  getTrackerSafetyStatus,
   summarizeTrackerMovement,
   trackerPointNeedsSend,
 } from './trackerMetrics.js'
@@ -954,7 +955,7 @@ function App() {
           trackerAlerts: state.trackerAlerts ?? [],
           trackerSafety: {
             heightOn: state.trackerHeightAlertOn !== false,
-            heightLimit: Number(state.trackerHeightLimit) || 3,
+            heightLimit: Math.min(3, Number(state.trackerHeightLimit) || 3),
             fallOn: state.trackerFallAlertOn !== false,
           },
         }
@@ -1099,14 +1100,13 @@ function App() {
         const catKey = point.cat_id ?? point.tracker_code ?? state.cats[state.cur]?.trackingId ?? 'cat'
         const zoneKey = `${catKey}:outside-zone`
         const batteryKey = `${catKey}:low-battery`
-        const center = state.zone?.center
-        if (state.zone?.on && center) {
-          const distance = distanceMeters(center, point)
-          const outside = distance > (Number(state.zone.r) || 100)
-          if (outside && !state.trackerConditionStates[zoneKey]) {
+        const heightLimit = Math.min(3, Number(state.trackerHeightLimit) || 3)
+        const safety = getTrackerSafetyStatus(point, state.zone, heightLimit)
+        if (safety.hasSafeZone) {
+          if (safety.outsideZone && !state.trackerConditionStates[zoneKey]) {
             raiseTrackerAlert(zoneKey, 'Kucing Keluar dari Radius Zona Aman!')
           }
-          state.trackerConditionStates[zoneKey] = outside
+          state.trackerConditionStates[zoneKey] = safety.outsideZone
         } else {
           state.trackerConditionStates[zoneKey] = false
         }
@@ -1137,7 +1137,7 @@ function App() {
         if (
           state.trackerHeightAlertOn !== false &&
           point.altitude != null &&
-          Number(point.altitude) > Number(state.trackerHeightLimit || 3) &&
+          Number(point.altitude) > heightLimit &&
           isStationary
         ) {
           trackerHeightSince[heightKey] ||= Date.parse(point.created_at)
@@ -2716,7 +2716,7 @@ function App() {
         saveState(state)
       }
       window.setTrackerHeightLimit = (height) => {
-        const nextHeight = Math.min(10, Math.max(1.5, Number(height) || 3))
+        const nextHeight = Math.min(3, Math.max(1.5, Number(height) || 3))
         state.trackerHeightLimit = nextHeight
         const label = document.querySelector('.tracker-height-value')
         if (label) label.textContent = `${nextHeight.toFixed(1)} m`
@@ -2894,16 +2894,17 @@ function App() {
           : accuracy <= 20 ? 'Kuat' : accuracy <= 50 ? 'Sedang' : 'Lemah'
         const altitude = Number(point?.altitude)
         const altitudeText = Number.isFinite(altitude) ? `${altitude.toFixed(1)} m` : '—'
-        const zoneDistance = validNavigationPoint(point) && validNavigationPoint(state.zone?.center)
-          ? distanceMeters(point, state.zone.center)
-          : null
-        const outsideZone = Boolean(state.zone?.on && zoneDistance !== null && zoneDistance > Number(state.zone.r || 100))
+        const heightLimit = Math.min(3, Number(state.trackerHeightLimit) || 3)
+        const safety = getTrackerSafetyStatus(point, state.zone, heightLimit)
+        const zoneDistance = safety.zoneDistance
+        const outsideZone = safety.outsideZone
         const activeAlert = state.trackerCriticalAlert
-        const activeWarning = (state.trackerAlerts ?? []).find((alert) =>
-          String(alert.type ?? '').startsWith('high-altitude') &&
-          Date.now() - Date.parse(alert.created_at) < 30 * 60 * 1000,
-        )
-        const hasSafeZone = Boolean(state.zone?.on && validNavigationPoint(state.zone?.center))
+        const activeWarning = safety.aboveHeightLimit
+          ? (state.trackerAlerts ?? []).find((alert) =>
+              String(alert.type ?? '').startsWith('high-altitude') &&
+              Date.now() - Date.parse(alert.created_at) < 30 * 60 * 1000,
+            )
+          : null
         const isOnline = point && Date.now() - Date.parse(point.created_at) < 30000
         const now = new Date(state.now ?? Date.now())
         const range = state.trackerHistoryRange || 'today'
@@ -2950,32 +2951,47 @@ function App() {
           `<button type="button" role="tab" id="tracker-tab-${index}" aria-selected="${state.trackerPanelTab === index}" aria-controls="tracker-panel" class="${state.trackerPanelTab === index ? 'is-active' : ''}" onclick="setTrackerPanelTab(${index})">${label}</button>`,
         ).join('')
         const emergency = activeAlert || outsideZone
-        const statusNeedsAttention = Boolean(emergency || activeWarning)
+        const statusNeedsAttention = Boolean(emergency || activeWarning || safety.aboveHeightLimit)
         const statusDistance = validNavigationPoint(point) && validNavigationPoint(userPoint)
           ? `${distanceMeters(point, userPoint).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`
           : ''
         const statusText = statusNeedsAttention
           ? `${catName} • Perlu perhatian${statusDistance ? ` (${statusDistance})` : ''}`
-          : `${catName} • ${isOnline ? hasSafeZone ? 'Aman di Zona Rumah' : 'Lokasi GPS aktif' : 'Menunggu sinyal GPS'}`
-        const statusClass = statusNeedsAttention ? 'is-danger' : isOnline ? 'is-safe' : 'is-waiting'
+          : `${catName} • ${isOnline
+              ? safety.isSafe
+                ? 'Aman di Rumah'
+                : !safety.hasSafeZone
+                  ? 'Atur Zona Rumah'
+                  : !safety.hasAltitude
+                    ? 'Menunggu Ketinggian'
+                    : 'Menunggu Kondisi Aman'
+              : 'Menunggu sinyal GPS'}`
+        const statusClass = statusNeedsAttention
+          ? 'is-danger'
+          : isOnline && safety.isSafe
+            ? 'is-safe'
+            : 'is-waiting'
         const alertDetails = activeAlert
           ? cleanTrackerMessage(activeAlert.message)
           : activeWarning
             ? cleanTrackerMessage(activeWarning.message)
             : outsideZone
               ? `${catName} keluar dari Zona Rumah.`
+              : safety.aboveHeightLimit
+              ? `Ketinggian ${altitudeText} melebihi ${heightLimit.toFixed(1)} m. Notifikasi muncul jika kucing diam selama 30 detik.`
               : ''
         const alertActions = statusNeedsAttention
           ? `<div class="tracker-alert-actions" role="alert"><div>${trackerIcon(activeAlert ? 'siren' : 'alert', 'tracker-icon-red')}<b>${escapeHtml(alertDetails)}</b></div><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button>${activeAlert ? '<button type="button" class="btn o" onclick="markTrackerSafe()">Tandai Sudah Dicek / Aman</button>' : ''}</div>`
           : ''
+        const safetyCardWarning = statusNeedsAttention || !safety.isSafe
         const ringkasan = `<div class="tracker-panel-content tracker-summary-panel">
           <div class="tracker-metric-grid">
             <article><div class="tracker-metric-top"><span>Jarak dari HP ini</span>${trackerIcon('navigation', 'tracker-icon-blue')}</div><strong>${distance === null ? '—' : formatDistance(distance)}</strong><small>${distance === null ? 'Nyalakan izin lokasi' : 'Perkiraan GPS'}</small></article>
-            <article><div class="tracker-metric-top"><span>Ketinggian relatif</span>${trackerIcon('building', 'tracker-icon-slate')}</div><strong>${altitudeText}</strong><small>${Number.isFinite(altitude) && altitude > Number(state.trackerHeightLimit || 3) ? 'Tempat tinggi' : Number.isFinite(altitude) && altitude < 1.5 ? 'Lantai dasar' : 'Estimasi GPS'}</small></article>
+            <article><div class="tracker-metric-top"><span>Ketinggian simulasi</span>${trackerIcon('building', 'tracker-icon-slate')}</div><strong>${altitudeText}</strong><small>${Number.isFinite(altitude) && altitude > heightLimit ? 'Di atas batas aman' : 'Dari simulasi HP 2'}</small></article>
             <article><div class="tracker-metric-top"><span>Baterai kalung</span>${trackerIcon('battery', 'tracker-icon-green')}</div><strong>${battery}</strong><small>Data sensor terbaru</small></article>
             <article><div class="tracker-metric-top"><span>Sinyal GPS</span>${trackerIcon('signal', 'tracker-icon-blue')}</div><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
           </div>
-          <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${trackerIcon(emergency ? 'siren' : activeWarning ? 'alert' : 'shield', emergency ? 'tracker-icon-red' : activeWarning ? 'tracker-icon-amber' : 'tracker-icon-green')}${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Nilai ketinggian sementara memakai simulasi HP 2; elevasi GPS asli disimpan terpisah.</p>
+          <div class="tracker-normal-card ${emergency ? 'is-danger' : safetyCardWarning ? 'is-warning' : ''}" role="status">${trackerIcon(emergency ? 'siren' : safetyCardWarning ? 'alert' : 'shield', emergency ? 'tracker-icon-red' : safetyCardWarning ? 'tracker-icon-amber' : 'tracker-icon-green')}${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : safety.aboveHeightLimit ? `Tidak aman • Ketinggian di atas ${heightLimit.toFixed(1)} m; notifikasi jika kucing diam 30 detik` : safety.isSafe ? `Aman • di dalam radius rumah dan ketinggian ≤ ${heightLimit.toFixed(1)} m` : !safety.hasSafeZone ? 'Status aman belum tersedia • Atur Zona Rumah' : !safety.hasAltitude ? 'Status aman belum tersedia • Menunggu ketinggian' : 'Status aman belum terpenuhi • Periksa lokasi dan ketinggian'}</div><p class="tracker-history-hint">Status Aman hanya aktif di dalam radius rumah dan pada ketinggian ≤ ${heightLimit.toFixed(1)} m. Peringatan ketinggian dikirim jika kucing diam di atas batas selama 30 detik.</p>
           ${alertActions}
           ${state.trackerEmergencyMode ? `<div class="tracker-emergency-tools"><p>${escapeHtml(cleanTrackerMessage(state.trackerNavigationMessage || 'Mode Kucing Hilang aktif. Ikuti arah ke titik terakhir kucing.'))}</p><b>${escapeHtml(compassDirection ? `Arah ${compassDirection} · ${state.trackerNavigationDistanceMeters == null ? 'jarak dihitung dari GPS' : formatDistance(state.trackerNavigationDistanceMeters)}` : state.trackerNavigationDistanceMeters == null ? 'Arah lokasi terakhir' : formatDistance(state.trackerNavigationDistanceMeters))}</b><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan lokasi GPS Live</button><button type="button" class="btn o" onclick="stopTrackerNavigation();S.trackerEmergencyMode=false;R()">Akhiri Mode Darurat</button></div>` : ''}
           <button type="button" class="tracker-emergency-button" onclick="activateTrackerEmergency()">${trackerIcon('siren')}<span>${state.trackerEmergencyMode ? 'Mode Darurat Aktif' : 'Aktifkan Mode Darurat'}</span></button>
@@ -2990,7 +3006,7 @@ function App() {
         const timeline = [...history].reverse().slice(0, 40).map((entry) => {
           const date = new Date(entry.created_at)
           const height = Number(entry.altitude)
-          const high = Number.isFinite(height) && height > Number(state.trackerHeightLimit || 3)
+          const high = Number.isFinite(height) && height > heightLimit
           const time = date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
           return `<li class="${high ? 'is-high' : ''}"><time>${time}</time><div><b>${high ? 'Tempat Tinggi' : 'Titik singgah'}</b><span>${Number.isFinite(height) ? `${height.toFixed(1)} m${high ? ' • Tinggi' : ''}` : 'Ketinggian belum tersedia'}</span></div></li>`
         }).join('')
@@ -3010,8 +3026,8 @@ function App() {
             </div>
             ${validNavigationPoint(state.zone?.center) ? `<small>Lokasi rumah saat ini: ${Number(state.zone.center.latitude).toFixed(5)}, ${Number(state.zone.center.longitude).toFixed(5)}</small>` : '<small>Lokasi rumah belum ditentukan.</small>'}
           </article>
-          <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Peringatan Ketinggian</b><p>Kirim peringatan jika kucing diam di tempat tinggi (&gt; 30 detik).</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerHeightAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('height',this.checked)"><span></span><i class="sr-only">Aktifkan peringatan ketinggian</i></label></div>
-            <label class="tracker-range-label">Batas Tinggi <b class="tracker-height-value">${Number(state.trackerHeightLimit || 3).toFixed(1)} m</b></label><input type="range" min="1.5" max="10" step="0.5" value="${Number(state.trackerHeightLimit || 3)}" oninput="setTrackerHeightLimit(this.value)"><small>1,5 m – 10,0 m</small>
+          <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Peringatan Ketinggian</b><p>Kirim peringatan jika kucing diam di tempat tinggi (&gt; batas selama 30 detik).</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerHeightAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('height',this.checked)"><span></span><i class="sr-only">Aktifkan peringatan ketinggian</i></label></div>
+            <label class="tracker-range-label">Batas Tinggi <b class="tracker-height-value">${Math.min(3, Number(state.trackerHeightLimit) || 3).toFixed(1)} m</b></label><input type="range" min="1.5" max="3" step="0.5" value="${Math.min(3, Number(state.trackerHeightLimit) || 3)}" oninput="setTrackerHeightLimit(this.value)"><small>1,5 m – 3,0 m</small>
           </article>
           <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Deteksi Jatuh &amp; Darurat Kritis</b><p>Deteksi benturan atau perubahan ketinggian mendadak.</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerFallAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('fall',this.checked)"><span></span><i class="sr-only">Aktifkan deteksi jatuh dan darurat</i></label></div></article>
           <div class="tracker-simulation"><b>Uji peringatan</b><p>Simulasi hanya untuk demonstrasi, bukan data sensor nyata.</p><button type="button" class="btn o" onclick="simulateTrackerAlert('height')">Simulasi Peringatan Ketinggian</button><button type="button" class="btn o" onclick="simulateTrackerAlert('critical')">Simulasi Peringatan Kritis</button></div>
@@ -3552,7 +3568,7 @@ function App() {
             state.tab === 2 && state.trackerRole !== 'transmitter',
             state.tab === 2 && state.trackerRole !== 'transmitter',
             getSelectedTrackerCat()?.n || state.trackerPairingCatName || 'Kucing',
-            Number(state.trackerHeightLimit) || 3,
+            Math.min(3, Number(state.trackerHeightLimit) || 3),
             Boolean(state.trackerCriticalAlert || (
               state.zone?.on &&
               validNavigationPoint(state.trackedPosition) &&
@@ -3733,7 +3749,7 @@ function App() {
         legacyState.trackerEmergencyMode = false
         const savedSafety = loaded.preferences.trackerSafety ?? {}
         legacyState.trackerHeightAlertOn = savedSafety.heightOn !== false
-        legacyState.trackerHeightLimit = Math.min(10, Math.max(1.5, Number(savedSafety.heightLimit) || 3))
+        legacyState.trackerHeightLimit = Math.min(3, Math.max(1.5, Number(savedSafety.heightLimit) || 3))
         legacyState.trackerFallAlertOn = savedSafety.fallOn !== false
         legacyState.trackerPanelTab = 0
         legacyState.trackerSheetMinimized = false

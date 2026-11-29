@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   distanceMeters,
   formatSimulatedAltitude,
+  getTrackerSafetyStatus,
   summarizeTrackerMovement,
   trackerPointNeedsSend,
 } from './trackerMetrics.js'
@@ -92,4 +93,25 @@ test('sends an altitude change even when the transmitter has not moved', () => {
   assert.equal(trackerPointNeedsSend(previous, next, 1000, 1100), true)
   assert.equal(trackerPointNeedsSend(previous, previous, 1000, 1100), false)
   assert.equal(trackerPointNeedsSend(previous, previous, 1000, 6000), true)
+})
+
+test('marks a cat safe only inside the home radius and at or below 3 meters', () => {
+  const zone = { on: true, center: { latitude: 0, longitude: 0 }, r: 100 }
+
+  assert.equal(
+    getTrackerSafetyStatus({ latitude: 0, longitude: 0, altitude: 3 }, zone).isSafe,
+    true,
+  )
+  assert.equal(
+    getTrackerSafetyStatus({ latitude: 0, longitude: 0, altitude: 3.1 }, zone).aboveHeightLimit,
+    true,
+  )
+  assert.equal(
+    getTrackerSafetyStatus({ latitude: 0.002, longitude: 0, altitude: 2 }, zone).outsideZone,
+    true,
+  )
+  assert.equal(
+    getTrackerSafetyStatus({ latitude: 0, longitude: 0, altitude: null }, zone).isSafe,
+    false,
+  )
 })

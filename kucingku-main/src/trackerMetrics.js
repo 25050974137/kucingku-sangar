@@ -25,6 +25,42 @@ export function trackerPointNeedsSend(previous, next, lastSentAt, now = Date.now
   return now - lastSentAt >= 5000
 }
 
+export function getTrackerSafetyStatus(point, zone, heightLimit = 3) {
+  const hasCoordinates = (sample) => {
+    const latitude = Number(sample?.latitude)
+    const longitude = Number(sample?.longitude)
+    return (
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180
+    )
+  }
+  const hasSafeZone = Boolean(zone?.on && hasCoordinates(zone.center))
+  const zoneDistance =
+    hasSafeZone && hasCoordinates(point) ? distanceMeters(point, zone.center) : null
+  const radius = Number(zone?.r)
+  const safeRadius = Number.isFinite(radius) && radius > 0 ? radius : 100
+  const altitude = point?.altitude == null ? null : Number(point.altitude)
+  const hasAltitude = altitude !== null && Number.isFinite(altitude)
+  const safeHeightLimit = Math.min(3, Number(heightLimit) || 3)
+  const outsideZone = zoneDistance !== null && zoneDistance > safeRadius
+  const aboveHeightLimit = hasAltitude && altitude > safeHeightLimit
+
+  return {
+    hasSafeZone,
+    hasAltitude,
+    zoneDistance,
+    outsideZone,
+    aboveHeightLimit,
+    isSafe:
+      zoneDistance !== null &&
+      !outsideZone &&
+      hasAltitude &&
+      altitude <= safeHeightLimit,
+  }
+}
+
 function compassDirection(heading) {
   if (heading === null || heading === undefined || !Number.isFinite(Number(heading))) return null
   const degrees = ((Number(heading) % 360) + 360) % 360
