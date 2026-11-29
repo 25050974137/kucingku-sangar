@@ -842,6 +842,7 @@ function emptyLegacyData(state) {
   state.trackerAddress = ''
   state.trackerShowTrail = false
   state.trackerZoneSettingsOpen = false
+  state.trackerZoneSelecting = false
   state.trackerAlertStates = {}
   state.trackerConditionStates = {}
   state.trackerPanelTab = 0
@@ -2404,6 +2405,7 @@ function App() {
       }
       window.startTrackerZoneMapSelection = () => {
         state.trackerZoneSettingsOpen = true
+        state.trackerZoneSelecting = true
         state.zone.on = 1
         saveState(state)
         window.R()
@@ -3082,13 +3084,27 @@ function App() {
         }
       }
       window.setSafeZoneCenterFromMap = (latitude, longitude) => {
+        const nextLatitude = Number(latitude)
+        const nextLongitude = Number(longitude)
+        if (
+          !Number.isFinite(nextLatitude) ||
+          nextLatitude < -90 ||
+          nextLatitude > 90 ||
+          !Number.isFinite(nextLongitude) ||
+          nextLongitude < -180 ||
+          nextLongitude > 180
+        ) {
+          window.toast('Titik peta tidak valid. Coba pilih lokasi lain.')
+          return
+        }
         state.zone.center = {
-          latitude: Number(latitude),
-          longitude: Number(longitude),
+          latitude: nextLatitude,
+          longitude: nextLongitude,
         }
         state.zone.on = 1
         state.gpsDistance = 0
         state.trackerZoneSettingsOpen = false
+        state.trackerZoneSelecting = false
         saveState(state)
         window.R()
         window.toast('Pusat zona aman diperbarui dari peta.')
@@ -3504,7 +3520,9 @@ function App() {
             getSelectedTrackerCat()?.photo,
             state.zone?.center,
             state.tab === 2 ? Number(state.zone?.r) || 100 : Number(state.zone?.r) || 150,
-            false,
+            state.tab === 2 &&
+              state.trackerRole !== 'transmitter' &&
+              state.trackerZoneSelecting,
             state.tab === 2 && state.trackerRole !== 'transmitter' ? trackerTrailHistory : [],
             state.trackerNavigationPosition,
             state.trackerNavigationRoute,
