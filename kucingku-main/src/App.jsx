@@ -1844,8 +1844,6 @@ function App() {
             (status, error) => {
               if (trackerRealtimeKey !== key) return
               if (status === 'SUBSCRIBED') {
-                window.clearInterval(trackerHistoryInterval)
-                trackerHistoryInterval = undefined
                 state.trackerStatus = state.trackedPosition
                   ? Date.now() - Date.parse(state.trackedPosition.created_at) < 30000
                     ? 'Online · Live GPS · Baru saja'
