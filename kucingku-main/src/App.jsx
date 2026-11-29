@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Capacitor } from '@capacitor/core'
 import L from 'leaflet'
 import prototypeHtml from '../KucingKu (8).html?raw'
-import { distanceMeters, formatGpsAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
+import { distanceMeters, formatSimulatedAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
 import {
   getSession,
   deleteCommunityLikes,
@@ -1026,7 +1026,6 @@ function App() {
       let trackerTransmitterInterval
       let trackerDeviceCommandInterval
       let trackerTransmitterPoint
-      let trackerTransmitterAltitudeBaseline
       let trackerTransmitterLastSentPoint
       let trackerTransmitterLastSentAt = 0
       let trackerTransmitterCatId = ''
@@ -1619,7 +1618,6 @@ function App() {
         trackerImpactAt = 0
         trackerLastAccelerationMagnitude = undefined
         trackerTransmitterPoint = undefined
-        trackerTransmitterAltitudeBaseline = undefined
         trackerTransmitterLastSentPoint = undefined
         trackerTransmitterLastSentAt = 0
         trackerTransmitterCatId = ''
@@ -2085,11 +2083,9 @@ function App() {
           trackerTransmitterWatchId = navigator.geolocation.watchPosition(
             (position) => {
               if (!state.trackerTransmitting || generation !== trackerTransmitterGeneration) return
-              let relativeAltitude = null
+              const relativeAltitude = Number(state.trackerDemoAltitude ?? 0.8)
               let gpsAltitude = null
               if (Number.isFinite(position.coords.altitude)) {
-                trackerTransmitterAltitudeBaseline ??= position.coords.altitude
-                relativeAltitude = position.coords.altitude - trackerTransmitterAltitudeBaseline
                 gpsAltitude = position.coords.altitude
               }
               trackerTransmitterPoint = {
@@ -2545,6 +2541,10 @@ function App() {
           state.trackerDemoAltitude = value
           const label = document.querySelector('.tracker-demo-altitude')
           if (label) label.textContent = `${value.toFixed(1)} m`
+          if (trackerTransmitterPoint) {
+            trackerTransmitterPoint = { ...trackerTransmitterPoint, altitude: value }
+            if (state.trackerTransmitting) void sendTrackerTransmitterPoint()
+          }
         } else if (kind === 'motion') {
           state.trackerDemoMotion = Math.round(value)
           const label = document.querySelector('.tracker-demo-motion')
@@ -2806,7 +2806,7 @@ function App() {
             : 'Belum tersedia'
           : `${movement.speedMetersPerSecond.toFixed(1)} m/s${movement.speedEstimated ? ' · perkiraan' : ''}`
         const directionLabel = movement.direction ?? 'Belum tersedia'
-        const altitudeLabel = formatGpsAltitude(point)
+        const altitudeLabel = formatSimulatedAltitude(point)
         const accuracyLabel = point?.accuracy == null || !Number.isFinite(Number(point.accuracy))
           ? 'Belum tersedia'
           : `±${Math.round(Number(point.accuracy))} m`
@@ -2841,10 +2841,10 @@ function App() {
           <div class="tracker-motion-details" aria-label="Detail gerakan dan GPS">
             <div><span>Kecepatan</span><b>${escapeHtml(speedLabel)}</b></div>
             <div><span>Arah</span><b>${escapeHtml(directionLabel)}</b></div>
-            <div><span>Ketinggian GPS</span><b>${escapeHtml(altitudeLabel)}</b></div>
+            <div><span>Ketinggian</span><b>${escapeHtml(altitudeLabel)}</b></div>
             <div><span>Akurasi GPS</span><b>${escapeHtml(accuracyLabel)}</b></div>
           </div>
-          <p class="tracker-motion-note">Kecepatan dapat diperkirakan dari dua titik GPS jika sensor tidak memberi data. Ketinggian adalah perkiraan GPS dan bisa berbeda dari mdpl sebenarnya.</p>
+          <p class="tracker-motion-note">Ketinggian sementara memakai simulasi pada HP 2. Ubah nilai di panel perangkat HP 2; elevasi GPS asli tetap disimpan terpisah.</p>
           <div class="tracker-map-actions tracker-map-actions-three">
             <button type="button" class="btn tracker-primary-action" ${(point && state.trackerRole === 'monitor') || navigationActive ? '' : 'disabled'} onclick="${navigationActive ? 'stopTrackerNavigation()' : 'startTrackerNavigation()'}">${navigationActive ? 'Hentikan Rute' : 'Rute ke Kucing'}</button>
             <button type="button" class="btn o tracker-primary-action" onclick="centerTrackerMap()">Pusatkan</button>
@@ -2972,7 +2972,7 @@ function App() {
             <article><div class="tracker-metric-top"><span>Baterai kalung</span>${trackerIcon('battery', 'tracker-icon-green')}</div><strong>${battery}</strong><small>Data sensor terbaru</small></article>
             <article><div class="tracker-metric-top"><span>Sinyal GPS</span>${trackerIcon('signal', 'tracker-icon-blue')}</div><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
           </div>
-          <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${trackerIcon(emergency ? 'siren' : activeWarning ? 'alert' : 'shield', emergency ? 'tracker-icon-red' : activeWarning ? 'tracker-icon-amber' : 'tracker-icon-green')}${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Ketinggian relatif dihitung dari titik awal HP 2; estimasi GPS dapat berubah dan bukan pengukuran barometer.</p>
+          <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${trackerIcon(emergency ? 'siren' : activeWarning ? 'alert' : 'shield', emergency ? 'tracker-icon-red' : activeWarning ? 'tracker-icon-amber' : 'tracker-icon-green')}${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Nilai ketinggian sementara memakai simulasi HP 2; elevasi GPS asli disimpan terpisah.</p>
           ${alertActions}
           ${state.trackerEmergencyMode ? `<div class="tracker-emergency-tools"><p>${escapeHtml(cleanTrackerMessage(state.trackerNavigationMessage || 'Mode Kucing Hilang aktif. Ikuti arah ke titik terakhir kucing.'))}</p><b>${escapeHtml(compassDirection ? `Arah ${compassDirection} · ${state.trackerNavigationDistanceMeters == null ? 'jarak dihitung dari GPS' : formatDistance(state.trackerNavigationDistanceMeters)}` : state.trackerNavigationDistanceMeters == null ? 'Arah lokasi terakhir' : formatDistance(state.trackerNavigationDistanceMeters))}</b><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan lokasi GPS Live</button><button type="button" class="btn o" onclick="stopTrackerNavigation();S.trackerEmergencyMode=false;R()">Akhiri Mode Darurat</button></div>` : ''}
           <button type="button" class="tracker-emergency-button" onclick="activateTrackerEmergency()">${trackerIcon('siren')}<span>${state.trackerEmergencyMode ? 'Mode Darurat Aktif' : 'Aktifkan Mode Darurat'}</span></button>
@@ -3020,7 +3020,7 @@ function App() {
         const deviceTab = state.trackerPairingCode && state.trackerPairingCatId
           ? `<div class="tracker-panel-content">
               <article class="tracker-device-card"><div class="tracker-device-heading"><div><b>${state.trackerTransmitting ? 'Mode Kalung Aktif' : 'Perangkat Terhubung'}</b><span>${state.trackerTransmitting ? 'HP ini sedang mengirim GPS' : 'HP ini siap mengirim GPS'} untuk ${escapeHtml(state.trackerPairingCatName || 'kucing')}</span></div><span class="tracker-connected-badge">${state.trackerTransmitting ? 'Live' : 'Siap'}</span></div>
-                <div class="tracker-device-grid"><div><span>Baterai</span><b>${state.trackerBatteryPercent == null ? '—' : `${state.trackerBatteryPercent}%`}</b></div><div><span>Sinyal GPS</span><b>${escapeHtml(state.trackerSatelliteStatus || 'Mencari…')}</b></div><div><span>Sensor ketinggian</span><b>${Number.isFinite(altitude) ? `GPS ${altitude.toFixed(1)} m` : `Demo ${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m`}</b></div><div><span>Sensor gerak</span><b>${escapeHtml(state.trackerMotionStatus || (state.trackerTransmitting ? 'Aktif' : 'Menunggu'))}</b></div></div>
+                <div class="tracker-device-grid"><div><span>Baterai</span><b>${state.trackerBatteryPercent == null ? '—' : `${state.trackerBatteryPercent}%`}</b></div><div><span>Sinyal GPS</span><b>${escapeHtml(state.trackerSatelliteStatus || 'Mencari…')}</b></div><div><span>Ketinggian simulasi</span><b>${Number.isFinite(altitude) ? `Simulasi ${altitude.toFixed(1)} m` : `Simulasi ${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m`}</b></div><div><span>Sensor gerak</span><b>${escapeHtml(state.trackerMotionStatus || (state.trackerTransmitting ? 'Aktif' : 'Menunggu'))}</b></div></div>
                 <button type="button" class="btn tracker-device-action ${state.trackerTransmitting ? 'is-stop' : ''}" onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pemantauan' : 'Jadikan HP Ini Sebagai Kalung'}</button>
                 <label class="tracker-range-label">Simulasi ketinggian <b class="tracker-demo-altitude">${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m</b></label><input type="range" min="0" max="10" step="0.1" value="${Number(state.trackerDemoAltitude ?? 0.8)}" oninput="setTrackerDemoValue('altitude',this.value)"><label class="tracker-range-label">Simulasi guncangan <b class="tracker-demo-motion">${Number(state.trackerDemoMotion ?? 0)}%</b></label><input type="range" min="0" max="100" step="1" value="${Number(state.trackerDemoMotion ?? 0)}" oninput="setTrackerDemoValue('motion',this.value)">
                 <button type="button" class="btn o" onclick="releasePairedTracker()">Lepas perangkat ini</button>
@@ -3029,7 +3029,7 @@ function App() {
             </div>`
           : pairingConnected
             ? `<div class="tracker-panel-content"><article class="tracker-device-card"><div class="tracker-device-heading"><div><b>Kalung GPS / HP 2 • Terhubung</b><span>${escapeHtml(catName)}</span></div><span class="tracker-connected-badge">Terhubung</span></div>
-              <div class="tracker-device-grid"><div><span>Baterai</span><b>${battery}</b></div><div><span>Sinyal GPS</span><b>${signal}</b></div><div><span>Sensor Ketinggian</span><b>${altitudeText}</b></div><div><span>Sensor Gerak</span><b>${isOnline ? 'Aktif' : 'Menunggu'}</b></div></div>
+              <div class="tracker-device-grid"><div><span>Baterai</span><b>${battery}</b></div><div><span>Sinyal GPS</span><b>${signal}</b></div><div><span>Ketinggian simulasi HP 2</span><b>${altitudeText}</b></div><div><span>Sensor Gerak</span><b>${isOnline ? 'Aktif' : 'Menunggu'}</b></div></div>
               <small>Sinkron terakhir: ${state.trackerPairingStatus?.last_sync_at ? new Date(state.trackerPairingStatus.last_sync_at).toLocaleString('id-ID') : 'Menunggu lokasi GPS'}</small>
               <div class="tracker-device-actions"><button type="button" class="btn o" onclick="sendTrackerDeviceCommand('alarm')">${trackerIcon('volume')}<span>Bunyikan Buzzer / Alarm HP 2</span></button><button type="button" class="btn o" onclick="sendTrackerDeviceCommand('signal')">${trackerIcon('sun')}<span>Nyalakan Sinyal / LED</span></button></div>
               <button type="button" class="btn o" onclick="disconnectTrackerPairing()">Putuskan Perangkat</button>

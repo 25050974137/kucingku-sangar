@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { distanceMeters, formatGpsAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
+import { distanceMeters, formatSimulatedAltitude, summarizeTrackerMovement } from './trackerMetrics.js'
 
-test('formats raw transmitter GPS altitude instead of relative altitude', () => {
+test('formats simulated altitude from HP 2 instead of raw GPS altitude', () => {
   assert.equal(
-    formatGpsAltitude({ altitude: 0.4, altitude_gps: 125.8 }),
-    '≈126 mdpl',
+    formatSimulatedAltitude({ altitude: 3.4, altitude_gps: 125.8 }),
+    '3.4 m · simulasi HP 2',
   )
-  assert.equal(formatGpsAltitude({ altitude: 0.4 }), 'Belum tersedia')
+  assert.equal(formatSimulatedAltitude({ altitude: null, altitude_gps: 125.8 }), 'Belum tersedia')
 })
 
 test('uses GPS speed and heading in meters per second', () => {

@@ -1,9 +1,9 @@
 const directions = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut']
 
-export function formatGpsAltitude(point) {
-  const altitude = point?.altitude_gps
+export function formatSimulatedAltitude(point) {
+  const altitude = point?.altitude
   if (altitude == null || !Number.isFinite(Number(altitude))) return 'Belum tersedia'
-  return `≈${Math.round(Number(altitude))} mdpl`
+  return `${Number(altitude).toFixed(1)} m · simulasi HP 2`
 }
 
 export function distanceMeters(first, second) {
