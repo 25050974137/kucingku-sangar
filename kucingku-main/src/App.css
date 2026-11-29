@@ -5368,3 +5368,813 @@ body.native-app #ph {
   height: 36px;
   flex-basis: 36px;
 }
+
+#prototype-root .tracker-page {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #172033;
+  background: #f7f9fc;
+  padding: 8px 0 calc(12px + env(safe-area-inset-bottom));
+}
+
+#prototype-root .tracker-header {
+  align-items: center;
+  margin: 0;
+  padding: 0 16px;
+}
+
+#prototype-root .tracker-header h1 {
+  margin: 0;
+  color: #172033;
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+#prototype-root .tracker-header .subtitle {
+  color: #64748b;
+}
+
+#prototype-root .tracker-header > .tracker-cat-card {
+  flex: 0 1 auto;
+  max-width: 58%;
+}
+
+#prototype-root .tracker-header .tracker-cat-pill {
+  min-height: 46px;
+  border-color: #e2e8f0;
+  border-radius: 999px;
+  padding: 4px 10px 4px 4px;
+}
+
+#prototype-root .tracker-header .tracker-cat-pill.is-active {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  box-shadow: none;
+}
+
+#prototype-root .tracker-header .tracker-cat-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+#prototype-root .tracker-header .tracker-cat-copy small {
+  display: none;
+}
+
+#prototype-root .tracker-map-wrap {
+  position: relative;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid #e3eaf3;
+  border-radius: 22px;
+  background: #eaf1f7;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+#prototype-root .tracker-map-wrap #tracker-live-map {
+  height: clamp(270px, 40dvh, 430px);
+  min-height: 270px;
+  border-radius: 22px;
+  background: #edf3f8;
+}
+
+#prototype-root .tracker-status-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 800;
+  display: flex;
+  max-width: calc(100% - 88px);
+  min-height: 50px;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.97);
+  padding: 6px 12px 6px 7px;
+  color: #1e293b;
+  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+#prototype-root .tracker-status-pill b {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+#prototype-root .tracker-status-photo {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+#prototype-root .tracker-status-initial {
+  display: grid;
+  place-items: center;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+#prototype-root .tracker-status-indicator {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+#prototype-root .tracker-status-pill.is-safe .tracker-status-indicator {
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.14);
+}
+
+#prototype-root .tracker-status-pill.is-danger {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #991b1b;
+}
+
+#prototype-root .tracker-status-pill.is-danger .tracker-status-indicator {
+  background: #ef4444;
+  animation: tracker-danger-pulse 1.2s ease-in-out infinite;
+}
+
+#prototype-root .tracker-status-pill.is-warning {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+#prototype-root .tracker-status-pill.is-warning .tracker-status-indicator {
+  background: #f97316;
+}
+
+#prototype-root .tracker-status-pill.is-waiting .tracker-status-indicator {
+  background: #f59e0b;
+}
+
+#prototype-root .tracker-critical-banner {
+  display: grid;
+  gap: 7px;
+  border: 1px solid #fecaca;
+  border-radius: 16px;
+  background: #fff1f2;
+  padding: 12px 14px;
+  color: #991b1b;
+  box-shadow: 0 4px 14px rgba(185, 28, 28, 0.08);
+}
+
+#prototype-root .tracker-critical-banner b {
+  font-size: 14px;
+}
+
+#prototype-root .tracker-critical-banner span {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#prototype-root .tracker-critical-banner > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+#prototype-root .tracker-critical-banner button {
+  min-height: 38px;
+  border: 1px solid #fca5a5;
+  border-radius: 11px;
+  background: #fff;
+  padding: 6px 11px;
+  color: #991b1b;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+#prototype-root .tracker-critical-banner button:first-child {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #fff;
+}
+
+#prototype-root .tracker-map-controls {
+  top: 76px;
+  right: 12px;
+  flex-direction: column;
+  gap: 7px;
+}
+
+#prototype-root .tracker-map-control {
+  display: grid;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  place-items: center;
+  border-color: #e2e8f0;
+  border-radius: 50%;
+  background: #fff;
+  padding: 0;
+  color: #334155;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.18);
+}
+
+#prototype-root .tracker-map-control svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+#prototype-root .tracker-cat-tooltip {
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #fff;
+  padding: 3px 9px;
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 750;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.17);
+}
+
+#prototype-root .tracker-cat-tooltip::before {
+  display: none;
+}
+
+#prototype-root .tracker-home-icon {
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.3);
+}
+
+#prototype-root .tracker-home-icon span {
+  transform: translateY(-2px);
+}
+
+#prototype-root .tracker-bottom-sheet {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  margin-top: -2px;
+  border: 1px solid #e6ebf2;
+  border-radius: 22px 22px 16px 16px;
+  background: #fff;
+  padding: 10px 12px 14px;
+  box-shadow: 0 -3px 18px rgba(15, 23, 42, 0.05);
+}
+
+#prototype-root .tracker-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  border-radius: 14px;
+  background: #f1f5f9;
+  padding: 4px;
+}
+
+#prototype-root .tracker-tabs button {
+  min-width: 0;
+  min-height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  padding: 0 4px;
+  color: #64748b;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#prototype-root .tracker-tabs button.is-active {
+  background: #fff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.1);
+}
+
+#prototype-root .tracker-panel-content {
+  display: grid;
+  gap: 12px;
+  padding-top: 13px;
+}
+
+#prototype-root .tracker-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+#prototype-root .tracker-metric-grid article,
+#prototype-root .tracker-history-stats article {
+  display: flex;
+  min-width: 0;
+  min-height: 85px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #edf1f6;
+  border-radius: 15px;
+  background: #fbfcfe;
+  padding: 11px 12px;
+}
+
+#prototype-root .tracker-metric-grid article > span,
+#prototype-root .tracker-history-stats span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#prototype-root .tracker-metric-grid strong {
+  overflow: hidden;
+  color: #172033;
+  font-size: 20px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+}
+
+#prototype-root .tracker-metric-grid small {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+#prototype-root .tracker-normal-card {
+  border: 1px solid #bbf7d0;
+  border-radius: 13px;
+  background: #f0fdf4;
+  padding: 12px;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+#prototype-root .tracker-normal-card.is-danger {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #b91c1c;
+}
+
+#prototype-root .tracker-normal-card.is-warning {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+#prototype-root .tracker-emergency-button,
+#prototype-root .tracker-device-action {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 13px;
+  background: #dc2626;
+  padding: 10px 14px;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+#prototype-root .tracker-emergency-tools {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #fecaca;
+  border-radius: 14px;
+  background: #fff7f7;
+  padding: 12px;
+  color: #7f1d1d;
+}
+
+#prototype-root .tracker-emergency-tools p {
+  margin: 0;
+  font-size: 12px;
+}
+
+#prototype-root .tracker-emergency-tools > b {
+  font-size: 15px;
+}
+
+#prototype-root .tracker-emergency-tools button,
+#prototype-root .tracker-device-actions button,
+#prototype-root .tracker-device-card > .btn,
+#prototype-root .tracker-simulation .btn {
+  min-height: 42px;
+  margin: 0;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+#prototype-root .tracker-filter-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+}
+
+#prototype-root .tracker-filter-tabs button {
+  min-height: 35px;
+  flex: 1 0 auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  padding: 0 12px;
+  color: #64748b;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-filter-tabs button.is-active {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+#prototype-root .tracker-history-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+#prototype-root .tracker-history-stats article {
+  min-height: 70px;
+  align-items: center;
+  padding: 8px 5px;
+  text-align: center;
+}
+
+#prototype-root .tracker-history-stats b {
+  color: #172033;
+  font-size: 15px;
+}
+
+#prototype-root .tracker-history-hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#prototype-root .tracker-timeline {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 0 0 7px;
+  list-style: none;
+}
+
+#prototype-root .tracker-timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 60px;
+  border-left: 2px solid #dbeafe;
+  padding: 0 0 12px 15px;
+}
+
+#prototype-root .tracker-timeline li::before {
+  position: absolute;
+  top: 2px;
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3b82f6;
+  content: "";
+}
+
+#prototype-root .tracker-timeline li.is-high::before {
+  background: #f97316;
+}
+
+#prototype-root .tracker-timeline time {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-timeline li div {
+  display: grid;
+  gap: 3px;
+}
+
+#prototype-root .tracker-timeline li b {
+  color: #1e293b;
+  font-size: 12px;
+}
+
+#prototype-root .tracker-timeline li span,
+#prototype-root .tracker-timeline-empty {
+  color: #64748b;
+  font-size: 11px;
+}
+
+#prototype-root .tracker-setting-card,
+#prototype-root .tracker-device-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #e8edf4;
+  border-radius: 15px;
+  background: #fff;
+  padding: 13px;
+}
+
+#prototype-root .tracker-setting-card > b,
+#prototype-root .tracker-device-card b {
+  color: #172033;
+  font-size: 13px;
+}
+
+#prototype-root .tracker-setting-card p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#prototype-root .tracker-setting-heading,
+#prototype-root .tracker-device-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#prototype-root .tracker-setting-heading > div {
+  min-width: 0;
+}
+
+#prototype-root .tracker-toggle {
+  position: relative;
+  display: inline-flex;
+  width: 44px;
+  height: 26px;
+  flex: 0 0 44px;
+}
+
+#prototype-root .tracker-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+#prototype-root .tracker-toggle span {
+  width: 100%;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 150ms ease;
+}
+
+#prototype-root .tracker-toggle span::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  content: "";
+  transition: transform 150ms ease;
+}
+
+#prototype-root .tracker-toggle input:checked + span {
+  background: #22c55e;
+}
+
+#prototype-root .tracker-toggle input:checked + span::after {
+  transform: translateX(18px);
+}
+
+#prototype-root .tracker-toggle input:focus-visible + span {
+  outline: 3px solid rgba(37, 99, 235, 0.35);
+}
+
+#prototype-root .tracker-range-label {
+  display: flex;
+  justify-content: space-between;
+  color: #64748b;
+  font-size: 11px;
+}
+
+#prototype-root .tracker-setting-card input[type="range"],
+#prototype-root .tracker-device-card input[type="range"] {
+  width: 100%;
+  accent-color: #2563eb;
+}
+
+#prototype-root .tracker-setting-card > small {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+#prototype-root .tracker-simulation {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid #edf1f6;
+  padding-top: 12px;
+}
+
+#prototype-root .tracker-simulation > b {
+  font-size: 13px;
+}
+
+#prototype-root .tracker-simulation p {
+  margin: -4px 0 2px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+#prototype-root .tracker-pairing-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#prototype-root .tracker-pairing-layout label {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-pairing-layout input:not([type="range"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid #dbe3ee;
+  border-radius: 12px;
+  padding: 0 12px;
+  color: #172033;
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: 0.18em;
+}
+
+#prototype-root .tracker-device-heading > div {
+  display: grid;
+  gap: 4px;
+}
+
+#prototype-root .tracker-device-heading span {
+  color: #64748b;
+  font-size: 11px;
+}
+
+#prototype-root .tracker-connected-badge {
+  border-radius: 999px;
+  background: #dcfce7;
+  padding: 5px 9px;
+  color: #166534 !important;
+  font-size: 10px !important;
+  font-weight: 750;
+}
+
+#prototype-root .tracker-device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+#prototype-root .tracker-device-grid > div {
+  display: grid;
+  min-height: 52px;
+  align-content: center;
+  gap: 4px;
+  border-radius: 11px;
+  background: #f8fafc;
+  padding: 8px 10px;
+}
+
+#prototype-root .tracker-device-grid span {
+  color: #64748b;
+  font-size: 10px;
+}
+
+#prototype-root .tracker-device-grid b {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+#prototype-root .tracker-device-actions {
+  display: grid;
+  gap: 7px;
+}
+
+#prototype-root .tracker-device-action.is-stop {
+  background: #475569;
+}
+
+#prototype-root .tracker-device-action:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+#prototype-root .tracker-transmitter-live {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 12px;
+  background: #eff6ff;
+  padding: 10px 12px;
+  color: #1e40af;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-transmitter-live span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tracker-signal-flash #prototype-root::after {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.82);
+  content: "";
+  pointer-events: none;
+  animation: tracker-screen-flash 500ms ease-in-out 5;
+}
+
+@keyframes tracker-screen-flash {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes tracker-danger-pulse {
+  50% {
+    box-shadow: 0 0 0 7px rgba(239, 68, 68, 0.16);
+  }
+}
+
+@media (max-width: 380px) {
+  #prototype-root .tracker-header {
+    align-items: flex-start;
+  }
+
+  #prototype-root .tracker-header > .tracker-cat-card {
+    max-width: 48%;
+  }
+
+  #prototype-root .tracker-header .tracker-cat-copy b {
+    max-width: 74px;
+  }
+
+  #prototype-root .tracker-tabs button {
+    font-size: 10px;
+  }
+
+  #prototype-root .tracker-critical-banner > div {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #prototype-root .tracker-status-pill.is-danger .tracker-status-indicator,
+  .tracker-signal-flash #prototype-root::after {
+    animation: none;
+  }
+}
+
+#prototype-root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+#prototype-root .has-critical-tracker .tracker-cat-pin {
+  outline: 4px solid rgba(239, 68, 68, 0.35);
+  animation: tracker-danger-pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #prototype-root .has-critical-tracker .tracker-cat-pin {
+    animation: none;
+  }
+}

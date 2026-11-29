@@ -240,6 +240,69 @@ export async function insertCatLocation(userId, catId, point) {
   )
 }
 
+export async function createTrackerPairing(userId, catId) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membuat kode pairing.')
+  const rows = await resultOrThrow(
+    client().rpc('create_tracker_pairing', { p_cat_id: catId }),
+  )
+  return rows[0]
+}
+
+export async function claimTrackerPairing(userId, code) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum menghubungkan perangkat.')
+  const rows = await resultOrThrow(
+    client().rpc('claim_tracker_pairing', { p_pairing_code: code }),
+  )
+  if (!rows[0]) throw new Error('Kode tidak valid, kedaluwarsa, sudah digunakan, atau percobaan pairing sedang dibatasi.')
+  return rows[0]
+}
+
+export async function getTrackerPairingStatus(userId, catId) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca status pairing.')
+  const rows = await resultOrThrow(
+    client().rpc('get_tracker_pairing_status', { p_cat_id: catId }),
+  )
+  return rows[0] ?? null
+}
+
+export async function disconnectTrackerPairing(userId, catId) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum memutus perangkat.')
+  const { error } = await client().rpc('disconnect_tracker_pairing', { p_cat_id: catId })
+  if (error) throw new Error(error.message)
+}
+
+export async function sendTrackerDeviceCommand(userId, catId, command) {
+  if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum mengirim perintah.')
+  const { error } = await client().rpc('send_tracker_device_command', {
+    p_cat_id: catId,
+    p_command: command,
+  })
+  if (error) throw new Error(error.message)
+}
+
+export async function consumeTrackerDeviceCommands(pairingCode) {
+  const rows = await resultOrThrow(
+    client().rpc('consume_tracker_device_commands', { p_pairing_code: pairingCode }),
+  )
+  return rows.map(({ command }) => command)
+}
+
+export async function insertPairedCatLocation(pairingCode, point) {
+  const rows = await resultOrThrow(
+    client().rpc('insert_paired_cat_location', {
+      p_pairing_code: pairingCode,
+      p_latitude: point.latitude,
+      p_longitude: point.longitude,
+      p_altitude: point.altitude,
+      p_accuracy: point.accuracy,
+      p_battery_percent: point.batteryPercent,
+      p_speed: point.speed,
+      p_heading: point.heading,
+    }),
+  )
+  return rows[0]
+}
+
 export async function loadLatestCatLocation(userId, catId) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca riwayat.')
   const rows = await resultOrThrow(

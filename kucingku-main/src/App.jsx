@@ -15,10 +15,17 @@ import {
   insertCommunityInteraction,
   loadAppData,
   insertCatLocation,
+  insertPairedCatLocation,
   loadLatestCatLocation,
   loadCatLocationHistory,
   subscribeToCatLocations,
   removeCatLocationsSubscription,
+  createTrackerPairing,
+  claimTrackerPairing,
+  getTrackerPairingStatus,
+  disconnectTrackerPairing,
+  sendTrackerDeviceCommand,
+  consumeTrackerDeviceCommands,
   persistAppData,
   signIn,
   signOut,
@@ -88,7 +95,11 @@ let trackerMapFallbackCenter
 let trackerMarker
 let trackerMarkerPhoto
 let trackerZoneCircle
+let trackerHomeMarker
 let trackerRouteLine
+let trackerHeightMarkers = []
+let trackerHeightPointsSignature = ''
+let trackerMarkerCritical = false
 let trackerMapControls
 let trackerUserMarker
 let trackerNavigationLine
@@ -125,7 +136,11 @@ function removeTrackerMap() {
   trackerMarker = undefined
   trackerMarkerPhoto = undefined
   trackerZoneCircle = undefined
+  trackerHomeMarker = undefined
   trackerRouteLine = undefined
+  trackerHeightMarkers = []
+  trackerHeightPointsSignature = ''
+  trackerMarkerCritical = false
   trackerMapControls?.remove()
   trackerMapControls = undefined
   trackerUserMarker = undefined
@@ -134,9 +149,10 @@ function removeTrackerMap() {
   trackerCenterButton = undefined
 }
 
-function createTrackerIcon(photo) {
+function createTrackerIcon(photo, critical = false) {
   const marker = document.createElement('span')
   marker.className = 'tracker-cat-pin'
+  if (critical) marker.classList.add('is-critical')
   if (photo) {
     const image = document.createElement('img')
     image.src = photo
@@ -220,64 +236,62 @@ function addTrackerMapControls(map) {
   controls.className = 'tracker-map-controls'
   L.DomEvent.disableClickPropagation(controls)
   L.DomEvent.disableScrollPropagation(controls)
-
-  const trailButton = document.createElement('button')
-  trailButton.type = 'button'
-  trailButton.className = 'tracker-map-control'
-  trailButton.setAttribute('aria-label', 'Tampilkan jejak hari ini')
-  trailButton.title = 'Jejak hari ini'
-  trailButton.innerHTML =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-8 5-11 8-11 2.5 0 2.5 4 5 4 1.2 0 2.1-.7 3-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4" cy="18" r="2" fill="currentColor"/><circle cx="20" cy="9" r="2" fill="currentColor"/></svg><span>Jejak</span>'
-  trailButton.addEventListener('click', () => window.toggleTrackerTrail?.())
-
-  const zoneButton = document.createElement('button')
-  zoneButton.type = 'button'
-  zoneButton.className = 'tracker-map-control'
-  zoneButton.setAttribute('aria-label', 'Atur zona rumah')
-  zoneButton.title = 'Atur zona rumah'
-  zoneButton.innerHTML =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Zona</span>'
-  zoneButton.addEventListener('click', () => window.toggleTrackerZoneSettings?.())
-
-  const zonePopover = document.createElement('div')
-  zonePopover.className = 'tracker-zone-popover'
-  zonePopover.setAttribute('role', 'group')
-  zonePopover.setAttribute('aria-label', 'Radius zona rumah')
-  const zoneLabel = document.createElement('span')
-  zoneLabel.textContent = 'Titik rumah: lokasi HP ini'
-  zonePopover.append(zoneLabel)
-  for (const radius of [50, 100, 250]) {
-    const radiusButton = document.createElement('button')
-    radiusButton.type = 'button'
-    radiusButton.dataset.radius = String(radius)
-    radiusButton.textContent = `${radius} m`
-    radiusButton.setAttribute('aria-label', `Atur radius zona rumah ${radius} meter`)
-    radiusButton.addEventListener('click', () => window.setTrackerHomeZone?.(radius))
-    zonePopover.append(radiusButton)
-  }
-
-  controls.append(trailButton, zoneButton, zonePopover)
+  const buttons = [
+    ['Pusatkan lokasi kucing', 'target', () => window.centerTrackerMap?.()],
+    ['Pusatkan lokasi saya', 'user', () => window.centerTrackerMyLocation?.()],
+    ['Perbesar peta', 'plus', () => map.zoomIn()],
+    ['Perkecil peta', 'minus', () => map.zoomOut()],
+  ]
+  buttons.forEach(([label, icon, action]) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'tracker-map-control'
+    button.setAttribute('aria-label', label)
+    button.title = label
+    const path = icon === 'target'
+      ? '<circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="2"/>'
+      : icon === 'user'
+        ? '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'
+        : icon === 'plus'
+          ? '<path d="M12 5v14M5 12h14"/>'
+          : '<path d="M5 12h14"/>'
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`
+    button.addEventListener('click', action)
+    controls.append(button)
+  })
   map.getContainer().append(controls)
   trackerMapControls = controls
 }
 
 function updateTrackerMapControls(trailEnabled, zoneSettingsOpen, zoneRadius, hasHomeZone) {
-  if (!trackerMapControls) return
-  const [trailButton, zoneButton, zonePopover] = trackerMapControls.children
-  trailButton?.classList.toggle('is-active', trailEnabled)
-  trailButton?.setAttribute('aria-pressed', String(Boolean(trailEnabled)))
-  trailButton?.setAttribute(
-    'aria-label',
-    trailEnabled ? 'Sembunyikan jejak hari ini' : 'Tampilkan jejak hari ini',
+  void trailEnabled
+  void zoneSettingsOpen
+  void zoneRadius
+  void hasHomeZone
+}
+
+function syncTrackerHeightMarkers(history, heightLimit) {
+  if (!trackerMap) return
+  const highPoints = history.filter((entry) =>
+    Number.isFinite(Number(entry.altitude)) &&
+    Number(entry.altitude) > heightLimit &&
+    validNavigationPoint(entry),
+  ).slice(-30)
+  const signature = highPoints
+    .map((entry) => entry.id || `${entry.latitude}:${entry.longitude}:${entry.created_at}`)
+    .join('|')
+  if (signature === trackerHeightPointsSignature) return
+  trackerHeightMarkers.forEach((marker) => marker.remove())
+  trackerHeightMarkers = highPoints.map((entry) =>
+    L.circleMarker([Number(entry.latitude), Number(entry.longitude)], {
+      radius: 7,
+      color: '#fff',
+      weight: 2,
+      fillColor: '#f97316',
+      fillOpacity: 1,
+    }).addTo(trackerMap).bindTooltip(`Tempat tinggi · ${Number(entry.altitude).toFixed(1)} m`),
   )
-  zoneButton?.classList.toggle('is-active', hasHomeZone)
-  zoneButton?.setAttribute('aria-expanded', String(Boolean(zoneSettingsOpen)))
-  if (zonePopover) zonePopover.hidden = !zoneSettingsOpen
-  zonePopover?.querySelectorAll('button[data-radius]').forEach((button) => {
-    const selected = Number(button.dataset.radius) === Number(zoneRadius)
-    button.classList.toggle('is-active', selected)
-    button.setAttribute('aria-pressed', String(selected))
-  })
+  trackerHeightPointsSignature = signature
 }
 
 function syncTrackerMap(
@@ -299,6 +313,9 @@ function syncTrackerMap(
   userPosition = null,
   showUserMarker = true,
   mapControlsEnabled = true,
+  catName = 'Kucing',
+  heightLimit = 3,
+  criticalAlert = false,
 ) {
   const element = document.querySelector('#tracker-live-map')
   if (!element) {
@@ -309,7 +326,8 @@ function syncTrackerMap(
   const mapPoint = hasPoint ? point : fallbackCenter
   const coordinates = [Number(mapPoint.latitude), Number(mapPoint.longitude)]
   element.classList.toggle('tracker-mini-map', centerOnPoint)
-  const circleCenter = zoneCenter || userPosition || (homeZoneConfigured ? null : mapPoint)
+  element.classList.toggle('has-critical-tracker', Boolean(criticalAlert))
+  const circleCenter = homeZoneConfigured ? zoneCenter : null
   const zoneCoordinates = circleCenter
     ? [Number(circleCenter.latitude), Number(circleCenter.longitude)]
     : null
@@ -337,17 +355,22 @@ function syncTrackerMap(
     if (hasPoint) {
       if (!trackerMarker) {
         trackerMarker = L.marker(coordinates, {
-          icon: createTrackerIcon(catPhoto),
+          icon: createTrackerIcon(catPhoto, criticalAlert),
           keyboard: false,
           interactive: !centerOnPoint,
         }).addTo(trackerMap)
         trackerMarkerPhoto = catPhoto
+        trackerMarkerCritical = Boolean(criticalAlert)
+        trackerMarker.bindTooltip(catName, { permanent: true, direction: 'bottom', offset: [0, 20], className: 'tracker-cat-tooltip' })
         markerMoved = true
       } else {
-        if (trackerMarkerPhoto !== catPhoto) {
-          trackerMarker.setIcon(createTrackerIcon(catPhoto))
+        if (trackerMarkerPhoto !== catPhoto || trackerMarkerCritical !== Boolean(criticalAlert)) {
+          trackerMarker.setIcon(createTrackerIcon(catPhoto, criticalAlert))
           trackerMarkerPhoto = catPhoto
+          trackerMarkerCritical = Boolean(criticalAlert)
         }
+        trackerMarker?.unbindTooltip()
+        trackerMarker?.bindTooltip(catName, { permanent: true, direction: 'bottom', offset: [0, 20], className: 'tracker-cat-tooltip' })
         const currentCoordinates = trackerMarker.getLatLng()
         markerMoved =
           currentCoordinates.lat !== coordinates[0] ||
@@ -397,8 +420,8 @@ function syncTrackerMap(
         trackerZoneCircle.setLatLng(zoneCoordinates)
         trackerZoneCircle.setRadius(zoneRadius)
         trackerZoneCircle.setStyle({
-          color: '#22c55e',
-          fillColor: '#22c55e',
+          color: '#3b82f6',
+          fillColor: '#3b82f6',
           fillOpacity: 0.12,
           weight: 2,
         })
@@ -410,18 +433,44 @@ function syncTrackerMap(
       } else {
         trackerZoneCircle = L.circle(zoneCoordinates, {
           radius: zoneRadius,
-          color: '#22c55e',
-          fillColor: '#22c55e',
+          color: '#3b82f6',
+          fillColor: '#3b82f6',
           fillOpacity: 0.12,
           weight: 2,
           interactive: !centerOnPoint,
         }).addTo(trackerMap).bindTooltip(
           homeZoneConfigured ? 'Zona Aman Rumah' : 'Area sementara · atur Zona Rumah',
         )
+        trackerHomeMarker = L.marker(zoneCoordinates, {
+          icon: L.divIcon({
+            className: 'tracker-home-icon',
+            html: '<span aria-hidden="true">⌂</span>',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+          }),
+          interactive: false,
+        }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
       }
     } else if (trackerZoneCircle) {
       trackerZoneCircle.remove()
       trackerZoneCircle = undefined
+    }
+    if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
+      if (trackerHomeMarker) trackerHomeMarker.setLatLng(zoneCoordinates)
+      else {
+        trackerHomeMarker = L.marker(zoneCoordinates, {
+          icon: L.divIcon({
+            className: 'tracker-home-icon',
+            html: '<span aria-hidden="true">⌂</span>',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+          }),
+          interactive: false,
+        }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
+      }
+    } else if (trackerHomeMarker) {
+      trackerHomeMarker.remove()
+      trackerHomeMarker = undefined
     }
     if (routeCoordinates.length > 1 && trackerRouteLine) {
       trackerRouteLine.setLatLngs(routeCoordinates)
@@ -431,6 +480,7 @@ function syncTrackerMap(
       trackerRouteLine.remove()
       trackerRouteLine = undefined
     }
+    syncTrackerHeightMarkers(trailEnabled ? history : [], heightLimit)
     syncTrackerNavigationLayers(
       userPosition || navigationPosition,
       navigationRoute,
@@ -489,23 +539,39 @@ function syncTrackerMap(
   }
   if (hasPoint) {
     trackerMarkerPhoto = catPhoto
+    trackerMarkerCritical = Boolean(criticalAlert)
     trackerMarker = L.marker(coordinates, {
-      icon: createTrackerIcon(catPhoto),
+      icon: createTrackerIcon(catPhoto, criticalAlert),
       keyboard: false,
       interactive: !centerOnPoint,
     }).addTo(trackerMap)
+    trackerMarker.bindTooltip(catName, {
+      permanent: true,
+      direction: 'bottom',
+      offset: [0, 20],
+      className: 'tracker-cat-tooltip',
+    })
   }
   if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
     trackerZoneCircle = L.circle(zoneCoordinates, {
       radius: zoneRadius,
-      color: '#22c55e',
-      fillColor: '#22c55e',
+      color: '#3b82f6',
+      fillColor: '#3b82f6',
       fillOpacity: 0.12,
       weight: 2,
       interactive: !centerOnPoint,
     }).addTo(trackerMap).bindTooltip(
       homeZoneConfigured ? 'Zona Aman Rumah' : 'Area sementara · atur Zona Rumah',
     )
+    trackerHomeMarker = L.marker(zoneCoordinates, {
+      icon: L.divIcon({
+        className: 'tracker-home-icon',
+        html: '<span aria-hidden="true">⌂</span>',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+      }),
+      interactive: false,
+    }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
   }
   if (routeCoordinates.length > 1) {
     trackerRouteLine = L.polyline(routeCoordinates, {
@@ -514,6 +580,7 @@ function syncTrackerMap(
       interactive: !centerOnPoint,
     }).addTo(trackerMap)
   }
+  syncTrackerHeightMarkers(trailEnabled ? history : [], heightLimit)
   syncTrackerNavigationLayers(
     userPosition || navigationPosition,
     navigationRoute,
@@ -663,6 +730,18 @@ function emptyLegacyData(state) {
   state.trackerZoneSettingsOpen = false
   state.trackerAlertStates = {}
   state.trackerConditionStates = {}
+  state.trackerPanelTab = 0
+  state.trackerHistoryRange = 'today'
+  state.trackerPairingCode = ''
+  state.trackerPairingCatId = null
+  state.trackerPairingCatName = ''
+  state.trackerPairingStatus = null
+  state.trackerPairingBusy = false
+  state.trackerCriticalAlert = null
+  state.trackerHeightLimit = 3
+  state.trackerHeightAlertOn = true
+  state.trackerFallAlertOn = true
+  state.trackerEmergencyMode = false
   state.trackerStatus = ''
   state.trackerNavigationActive = false
   state.trackerNavigationPosition = null
@@ -740,6 +819,11 @@ function App() {
               }
             : { r: 100, on: 0, centerLat: null, centerLng: null },
           trackerAlerts: state.trackerAlerts ?? [],
+          trackerSafety: {
+            heightOn: state.trackerHeightAlertOn !== false,
+            heightLimit: Number(state.trackerHeightLimit) || 3,
+            fallOn: state.trackerFallAlertOn !== false,
+          },
         }
         saveChain = saveChain
           .then(() => persistAppData(userId, snapshot))
@@ -804,6 +888,7 @@ function App() {
       let trackerHistoryInterval
       let trackerMonitorInterval
       let trackerNowInterval
+      let trackerPairingStatusInterval
       let trackerMonitorKey = ''
       let trackerStartedAt = 0
       let trackerRealtimeChannel
@@ -811,13 +896,21 @@ function App() {
       let trackerHistoryKey = ''
       let trackerTransmitterWatchId
       let trackerTransmitterInterval
+      let trackerDeviceCommandInterval
       let trackerTransmitterPoint
+      let trackerTransmitterAltitudeBaseline
       let trackerTransmitterLastSentPoint
       let trackerTransmitterLastSentAt = 0
       let trackerTransmitterCatId = ''
       let trackerTransmitterUserId = ''
       let trackerTransmitterInFlight = false
       let trackerTransmitterGeneration = 0
+      let trackerMotionHandler
+      let trackerMotionCheckInterval
+      let trackerImpactAt = 0
+      let trackerLastAccelerationMagnitude
+      let trackerLastMovingAt = 0
+      let trackerHeightSince = {}
       let trackerWakeLock
       let trackerWakeLockVisibilityHandler
       let trackerAddressController
@@ -835,6 +928,9 @@ function App() {
           { id: crypto.randomUUID(), type, message, created_at: new Date().toISOString() },
           ...(state.trackerAlerts ?? []),
         ].slice(0, 100)
+        if (type === 'critical-fall' || type === 'possible-fall') {
+          state.trackerCriticalAlert = state.trackerAlerts[0]
+        }
         if (navigator.vibrate) navigator.vibrate([250, 100, 250])
         if (window.AudioContext) {
           try {
@@ -891,7 +987,25 @@ function App() {
           elapsed <= 10000 &&
           Number(previous.altitude) - Number(point.altitude) > 2.5
         ) {
-          raiseTrackerAlert('possible-fall', 'Bahaya: Terdeteksi Kemungkinan Kucing Jatuh dari Ketinggian!')
+          if (state.trackerFallAlertOn !== false) {
+            raiseTrackerAlert('critical-fall', 'DARURAT KRITIS • Kucing terdeteksi jatuh / perubahan ketinggian mendadak.')
+          }
+        }
+        const heightKey = `${catKey}:high-altitude`
+        const isStationary = Number(point.speed ?? 0) < 0.5
+        if (
+          state.trackerHeightAlertOn !== false &&
+          point.altitude != null &&
+          Number(point.altitude) > Number(state.trackerHeightLimit || 3) &&
+          isStationary
+        ) {
+          trackerHeightSince[heightKey] ||= Date.parse(point.created_at)
+          if (Date.parse(point.created_at) - trackerHeightSince[heightKey] >= 30000) {
+            raiseTrackerAlert('high-altitude', `⚠️ ${getSelectedTrackerCat()?.n || 'Kucing'} berada di tempat tinggi.`)
+            trackerHeightSince[heightKey] = Date.parse(point.created_at)
+          }
+        } else {
+          delete trackerHeightSince[heightKey]
         }
       }
       const evaluateTrackerSignal = () => {
@@ -1323,7 +1437,18 @@ function App() {
         }
         window.clearInterval(trackerTransmitterInterval)
         trackerTransmitterInterval = undefined
+        window.clearInterval(trackerDeviceCommandInterval)
+        trackerDeviceCommandInterval = undefined
+        window.clearInterval(trackerMotionCheckInterval)
+        trackerMotionCheckInterval = undefined
+        if (trackerMotionHandler) {
+          window.removeEventListener('devicemotion', trackerMotionHandler)
+          trackerMotionHandler = undefined
+        }
+        trackerImpactAt = 0
+        trackerLastAccelerationMagnitude = undefined
         trackerTransmitterPoint = undefined
+        trackerTransmitterAltitudeBaseline = undefined
         trackerTransmitterLastSentPoint = undefined
         trackerTransmitterLastSentAt = 0
         trackerTransmitterCatId = ''
@@ -1335,6 +1460,103 @@ function App() {
         state.trackerTransmitError = ''
         state.trackerSatelliteStatus = 'Pemancar dihentikan'
       }
+      const startTrackerMotionDetection = () => {
+        if (!window.DeviceMotionEvent || trackerMotionHandler) return
+        const listen = () => {
+          trackerMotionHandler = (event) => {
+            const acceleration = event.acceleration || event.accelerationIncludingGravity
+            if (!acceleration) return
+            const magnitude = Math.hypot(
+              Number(acceleration.x) || 0,
+              Number(acceleration.y) || 0,
+              Number(acceleration.z) || 0,
+            )
+            const now = Date.now()
+            if (Number.isFinite(trackerLastAccelerationMagnitude) &&
+              Math.abs(magnitude - trackerLastAccelerationMagnitude) > 2.5) {
+              trackerLastMovingAt = now
+            }
+            if (magnitude > 24) {
+              trackerImpactAt = now
+              trackerLastMovingAt = now
+            }
+            trackerLastAccelerationMagnitude = magnitude
+            state.trackerMotionStatus = 'Sensor gerak aktif'
+          }
+          window.addEventListener('devicemotion', trackerMotionHandler)
+          trackerMotionCheckInterval = window.setInterval(() => {
+            if (
+              trackerImpactAt &&
+              state.trackerFallAlertOn !== false &&
+              Date.now() - trackerImpactAt >= 30000 &&
+              Date.now() - trackerLastMovingAt >= 25000
+            ) {
+              trackerImpactAt = 0
+              raiseTrackerAlert(
+                'critical-fall',
+                `🚨 DARURAT KRITIS • ${state.trackerPairingCatName || getSelectedTrackerCat()?.n || 'Kucing'} terdeteksi jatuh / tidak bergerak.`,
+              )
+            }
+          }, 3000)
+        }
+        if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
+          void window.DeviceMotionEvent.requestPermission()
+            .then((permission) => {
+              if (permission === 'granted' && state.trackerTransmitting) listen()
+              else state.trackerMotionStatus = 'Izin sensor gerak belum diberikan'
+            })
+            .catch((error) => {
+              console.warn('Izin sensor gerak tidak tersedia.', error)
+              state.trackerMotionStatus = 'Sensor gerak tidak tersedia'
+            })
+        } else {
+          listen()
+        }
+      }
+      const triggerTrackerDeviceSignal = (command) => {
+        if (navigator.vibrate) navigator.vibrate(command === 'alarm' ? [250, 120, 250, 120, 500] : [100, 100, 100])
+        if (command === 'signal') {
+          document.body.classList.add('tracker-signal-flash')
+          window.setTimeout(() => document.body.classList.remove('tracker-signal-flash'), 5000)
+        } else if (window.AudioContext) {
+          try {
+            const audio = new window.AudioContext()
+            const oscillator = audio.createOscillator()
+            const gain = audio.createGain()
+            oscillator.connect(gain)
+            gain.connect(audio.destination)
+            oscillator.frequency.value = 880
+            gain.gain.setValueAtTime(0.18, audio.currentTime)
+            gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 1)
+            oscillator.start()
+            oscillator.stop(audio.currentTime + 1)
+            oscillator.onended = () => void audio.close()
+          } catch (error) {
+            console.warn('Alarm perangkat tidak dapat diputar.', error)
+          }
+        }
+      }
+      const pollTrackerDeviceCommands = async () => {
+        if (!state.trackerPairingCode || !state.trackerPairingCatId || !state.trackerTransmitting) return
+        try {
+          const commands = await consumeTrackerDeviceCommands(state.trackerPairingCode)
+          commands.forEach(triggerTrackerDeviceSignal)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Perintah perangkat gagal dimuat.'
+          if (state.trackerTransmitError !== message) {
+            state.trackerTransmitError = message
+            showError(error)
+            window.R()
+          }
+        }
+      }
+      const currentTransmitterCat = () =>
+        state.trackerPairingCode && state.trackerPairingCatId
+          ? {
+              trackingId: state.trackerPairingCatId,
+              n: state.trackerPairingCatName || 'Kucing',
+            }
+          : getSelectedTrackerCat()
       const syncCatTracking = (cat) => {
         const catId = cat.trackingId
         const key = `${activeUser.id}:${catId}`
@@ -1513,7 +1735,7 @@ function App() {
         }
       }
       const syncTrackingData = () => {
-        const cat = getSelectedTrackerCat()
+        const cat = currentTransmitterCat()
         if (
           state.trackerTransmitting &&
           (!cat?.trackingId || cat.trackingId !== trackerTransmitterCatId)
@@ -1545,6 +1767,8 @@ function App() {
         if (!activeUser || !isReady || !cat?.trackingId) {
           window.clearInterval(trackerNowInterval)
           trackerNowInterval = undefined
+          window.clearInterval(trackerPairingStatusInterval)
+          trackerPairingStatusInterval = undefined
         }
       }
       const sendTrackerTransmitterPoint = async () => {
@@ -1574,11 +1798,9 @@ function App() {
             ...sourcePoint,
             batteryPercent,
           }
-          const row = await insertCatLocation(
-            trackerTransmitterUserId,
-            trackerTransmitterCatId,
-            point,
-          )
+          const row = state.trackerPairingCode && state.trackerPairingCatId
+            ? await insertPairedCatLocation(state.trackerPairingCode, point)
+            : await insertCatLocation(trackerTransmitterUserId, trackerTransmitterCatId, point)
           if (generation !== trackerTransmitterGeneration) return
           if (
             !state.trackerTransmitting ||
@@ -1651,20 +1873,32 @@ function App() {
           window.R()
           return
         }
+        if (state.trackerPairingCode && trackerDeviceCommandInterval === undefined) {
+          void pollTrackerDeviceCommands()
+          trackerDeviceCommandInterval = window.setInterval(() => {
+            void pollTrackerDeviceCommands()
+          }, 3000)
+        }
         const generation = trackerTransmitterGeneration
         trackerWakeLockVisibilityHandler = resumeTrackerWakeLock
         document.addEventListener('visibilitychange', trackerWakeLockVisibilityHandler)
+        startTrackerMotionDetection()
         void requestTrackerWakeLock()
         window.R()
         try {
           trackerTransmitterWatchId = navigator.geolocation.watchPosition(
             (position) => {
               if (!state.trackerTransmitting || generation !== trackerTransmitterGeneration) return
+              let relativeAltitude = null
+              if (Number.isFinite(position.coords.altitude)) {
+                trackerTransmitterAltitudeBaseline ??= position.coords.altitude
+                relativeAltitude = position.coords.altitude - trackerTransmitterAltitudeBaseline
+              }
               trackerTransmitterPoint = {
                 latitude: position.coords.latitude,
                 longitude: position.coords.longitude,
                 accuracy: position.coords.accuracy,
-                altitude: position.coords.altitude,
+                altitude: relativeAltitude,
                 speed: position.coords.speed,
                 heading: position.coords.heading,
               }
@@ -1907,6 +2141,10 @@ function App() {
         }
         stopTrackerNavigation(false)
         state.trackerSelectedCatId = cat.trackingId
+        if (!state.trackerPairingCatId) {
+          state.trackerPairingCode = ''
+          state.trackerPairingStatus = null
+        }
         trackerMonitorKey = ''
         trackerHistoryKey = ''
         state.trackedPosition = null
@@ -1918,10 +2156,11 @@ function App() {
         trackerAddressController = undefined
         trackerAddressLastPoint = undefined
         trackerAddressLastAt = 0
+        if (state.trackerPanelTab === 3) void window.refreshTrackerPairingStatus()
         window.R()
       }
       window.startTrackerTransmitter = () => {
-        const cat = getSelectedTrackerCat()
+        const cat = currentTransmitterCat()
         if (!cat) {
           window.toast('Tambahkan profil kucing sebelum memancarkan GPS.')
           return
@@ -1933,7 +2172,7 @@ function App() {
         const shouldTransmit = Boolean(enabled)
         if (shouldTransmit === (state.trackerRole === 'transmitter')) return
         if (shouldTransmit) {
-          if (!getSelectedTrackerCat()) {
+          if (!currentTransmitterCat()) {
             window.toast('Tambahkan profil kucing sebelum mengaktifkan mode pemancar.')
             window.R()
             return
@@ -1953,7 +2192,7 @@ function App() {
           window.R()
           return
         }
-        const cat = getSelectedTrackerCat()
+        const cat = currentTransmitterCat()
         if (!cat) {
           window.toast('Tambahkan profil kucing sebelum memancarkan GPS.')
           return
@@ -1976,7 +2215,7 @@ function App() {
       }
       window.setTrackerHomeZone = (radius) => {
         const selectedRadius = Number(radius)
-        if (![50, 100, 250].includes(selectedRadius)) return
+        if (!Number.isFinite(selectedRadius) || selectedRadius < 50 || selectedRadius > 500) return
         const applyZone = (point) => {
           if (!validNavigationPoint(point)) {
             window.toast('Lokasi HP belum tersedia untuk menetapkan zona rumah.')
@@ -2052,6 +2291,208 @@ function App() {
           if (error?.name === 'AbortError') return
           window.toast(error instanceof Error ? error.message : 'Lokasi kucing tidak dapat dibagikan.')
         }
+      }
+      window.activateTrackerEmergency = () => {
+        state.trackerEmergencyMode = true
+        window.R()
+        if (state.trackerRole === 'monitor') window.startTrackerNavigation()
+      }
+      window.connectTrackerPairingFromSecondary = () => {
+        const secondary = document.querySelector('#tracker-pairing-input-secondary')
+        const primary = document.querySelector('#tracker-pairing-input')
+        if (secondary && primary) primary.value = secondary.value
+        return window.connectTrackerPairing()
+      }
+      window.sendTrackerDeviceCommand = async (command) => {
+        const cat = getSelectedTrackerCat()
+        if (!activeUser || !cat?.trackingId) {
+          window.toast('Pilih profil kucing yang terhubung terlebih dahulu.')
+          return
+        }
+        try {
+          await sendTrackerDeviceCommand(activeUser.id, cat.trackingId, command)
+          window.toast(command === 'alarm' ? 'Alarm dikirim ke HP 2.' : 'Sinyal dikirim ke HP 2.')
+        } catch (error) {
+          showError(error)
+        }
+      }
+      window.setTrackerDemoValue = (kind, rawValue) => {
+        const value = Number(rawValue)
+        if (!Number.isFinite(value)) return
+        if (kind === 'altitude') {
+          state.trackerDemoAltitude = value
+          const label = document.querySelector('.tracker-demo-altitude')
+          if (label) label.textContent = `${value.toFixed(1)} m`
+        } else if (kind === 'motion') {
+          state.trackerDemoMotion = Math.round(value)
+          const label = document.querySelector('.tracker-demo-motion')
+          if (label) label.textContent = `${Math.round(value)}%`
+        }
+      }
+      window.setTrackerPanelTab = (tab) => {
+        if (![0, 1, 2, 3].includes(Number(tab))) return
+        state.trackerPanelTab = Number(tab)
+        state.trackerShowTrail = state.trackerPanelTab === 1
+        if (state.trackerPanelTab === 3) {
+          void window.refreshTrackerPairingStatus()
+          if (trackerPairingStatusInterval === undefined) {
+            trackerPairingStatusInterval = window.setInterval(
+              () => void window.refreshTrackerPairingStatus(),
+              5000,
+            )
+          }
+        } else {
+          window.clearInterval(trackerPairingStatusInterval)
+          trackerPairingStatusInterval = undefined
+        }
+        window.R()
+      }
+      window.setTrackerHistoryRange = (range) => {
+        if (!['today', 'yesterday', 'week'].includes(range)) return
+        state.trackerHistoryRange = range
+        state.trackerShowTrail = true
+        window.R()
+      }
+      window.refreshTrackerPairingStatus = async () => {
+        const cat = getSelectedTrackerCat()
+        if (!activeUser || !cat?.trackingId) return
+        try {
+          state.trackerPairingStatus = await getTrackerPairingStatus(activeUser.id, cat.trackingId)
+          window.R()
+        } catch (error) {
+          showError(error)
+        }
+      }
+      window.createTrackerPairing = async () => {
+        const cat = getSelectedTrackerCat()
+        if (!activeUser || !cat?.trackingId) {
+          window.toast('Tambahkan profil kucing sebelum memasangkan perangkat.')
+          return
+        }
+        state.trackerPairingBusy = true
+        window.R()
+        try {
+          const pairing = await createTrackerPairing(activeUser.id, cat.trackingId)
+          state.trackerPairingCode = pairing.pairing_code
+          state.trackerPairingStatus = {
+            is_connected: false,
+            expires_at: pairing.expires_at,
+            last_sync_at: null,
+          }
+          window.R()
+        } catch (error) {
+          showError(error)
+        } finally {
+          state.trackerPairingBusy = false
+          window.R()
+        }
+      }
+      window.connectTrackerPairing = async () => {
+        const code = document.querySelector('#tracker-pairing-input')?.value?.trim()
+        if (!/^\d{6}$/.test(code || '')) {
+          window.toast('Masukkan kode pairing yang terdiri dari 6 angka.')
+          return
+        }
+        if (!activeUser) {
+          window.toast('Masuk terlebih dahulu untuk memasangkan perangkat.')
+          return
+        }
+        state.trackerPairingBusy = true
+        window.R()
+        try {
+          const pairing = await claimTrackerPairing(activeUser.id, code)
+          state.trackerPairingCode = code
+          state.trackerPairingCatId = pairing.cat_id
+          state.trackerPairingCatName = pairing.cat_name
+          window.localStorage.setItem('kk-tracker-pairing', JSON.stringify({
+            code,
+            catId: pairing.cat_id,
+            catName: pairing.cat_name,
+          }))
+          state.trackerPairingStatus = { is_connected: true, last_sync_at: null }
+          window.toast(`Perangkat terhubung ke ${pairing.cat_name}.`)
+          window.R()
+        } catch (error) {
+          showError(error)
+        } finally {
+          state.trackerPairingBusy = false
+          window.R()
+        }
+      }
+      window.disconnectTrackerPairing = async () => {
+        const cat = getSelectedTrackerCat()
+        if (!activeUser || !cat?.trackingId) {
+          window.toast('Pilih profil kucing yang akan diputus.')
+          return
+        }
+        try {
+          await disconnectTrackerPairing(activeUser.id, cat.trackingId)
+          state.trackerPairingCode = ''
+          state.trackerPairingStatus = null
+          window.toast('Perangkat berhasil diputus.')
+          window.R()
+        } catch (error) {
+          showError(error)
+        }
+      }
+      window.releasePairedTracker = () => {
+        if (state.trackerTransmitting) stopTrackerTransmitter()
+        state.trackerPairingCode = ''
+        state.trackerPairingCatId = null
+        state.trackerPairingCatName = ''
+        window.localStorage.removeItem('kk-tracker-pairing')
+        state.trackerRole = 'monitor'
+        window.toast('Pairing perangkat ini dihapus.')
+        window.R()
+      }
+      window.setTrackerSafety = (key, enabled) => {
+        if (key === 'zone') {
+          state.zone.on = enabled ? 1 : 0
+          if (enabled && !validNavigationPoint(state.zone.center)) {
+            window.setTrackerHomeZone(state.zone.r || 100)
+          }
+        } else if (key === 'height') {
+          state.trackerHeightAlertOn = Boolean(enabled)
+        } else if (key === 'fall') {
+          state.trackerFallAlertOn = Boolean(enabled)
+        }
+        saveState(state)
+        window.R()
+      }
+      window.setTrackerZoneRadius = (radius) => {
+        const nextRadius = Math.min(500, Math.max(50, Number(radius) || 100))
+        state.zone.r = nextRadius
+        if (trackerZoneCircle) trackerZoneCircle.setRadius(nextRadius)
+        const label = document.querySelector('.tracker-zone-value')
+        if (label) label.textContent = `${nextRadius} m`
+        saveState(state)
+      }
+      window.setTrackerHeightLimit = (height) => {
+        const nextHeight = Math.min(10, Math.max(1.5, Number(height) || 3))
+        state.trackerHeightLimit = nextHeight
+        const label = document.querySelector('.tracker-height-value')
+        if (label) label.textContent = `${nextHeight.toFixed(1)} m`
+        saveState(state)
+      }
+      window.simulateTrackerAlert = (type) => {
+        const catName = getSelectedTrackerCat()?.n || state.trackerPairingCatName || 'Ucup'
+        if (type === 'height') {
+          raiseTrackerAlert('high-altitude-demo', `⚠️ ${catName} berada di ketinggian +3,5 m.`)
+          return
+        }
+        raiseTrackerAlert('critical-fall', `🚨 DARURAT KRITIS • ${catName} Terdeteksi Jatuh / Tidak Bergerak.`)
+      }
+      window.markTrackerSafe = () => {
+        const currentAlertId = state.trackerCriticalAlert?.id
+        if (currentAlertId) window.dismissTrackerAlert(currentAlertId)
+        state.trackerCriticalAlert = null
+        window.toast('Status kucing ditandai sudah dicek dan aman.')
+        window.R()
+      }
+      window.dismissTrackerAlert = (alertId) => {
+        state.trackerAlerts = (state.trackerAlerts ?? []).filter((alert) => alert.id !== alertId)
+        if (state.trackerCriticalAlert?.id === alertId) state.trackerCriticalAlert = null
+        window.R()
       }
       window.gps = () => {
         const cat = getSelectedTrackerCat()
@@ -2170,54 +2611,214 @@ function App() {
         </section>`
       }
       window.track = () => {
+        if (state.sub[2] !== 0) state.sub[2] = 0
         const cats = state.cats ?? []
         const cat = getSelectedTrackerCat()
-        const selectedCatId = getSelectedTrackerCat()?.trackingId
+        const selectedCatId = cat?.trackingId
         const profilePills = cats.length
           ? cats
               .map((cat) => {
                 const avatar = cat.photo
                   ? `<img src="${escapeHtml(cat.photo)}" alt="" class="tracker-cat-photo">`
                   : `<span class="tracker-cat-initial" aria-hidden="true">${escapeHtml(String(cat.n || 'K').slice(0, 1).toUpperCase())}</span>`
-                  return `<button type="button" class="tracker-cat-pill ${cat.trackingId === selectedCatId ? 'is-active' : ''}" aria-pressed="${cat.trackingId === selectedCatId}" onclick="selectTrackerCat('${escapeHtml(cat.trackingId)}')"><span class="tracker-cat-avatar">${avatar}</span><span class="tracker-cat-copy"><b>${escapeHtml(cat.n || 'Kucing')}</b><small>${escapeHtml(cat.r || 'Ras belum diisi')}</small></span></button>`
+                return `<button type="button" class="tracker-cat-pill ${cat.trackingId === selectedCatId ? 'is-active' : ''}" aria-pressed="${cat.trackingId === selectedCatId}" onclick="selectTrackerCat('${escapeHtml(cat.trackingId)}')"><span class="tracker-cat-avatar">${avatar}</span><span class="tracker-cat-copy"><b>${escapeHtml(cat.n || 'Kucing')}</b><small>${escapeHtml(cat.r || 'Pilih')}</small></span></button>`
               })
               .join('')
-          : '<button type="button" class="tracker-cat-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
-        const mode = state.trackerRole === 'transmitter' ? 'transmitter' : 'monitor'
-        if (state.sub[2] !== 0) state.sub[2] = 0
-          const coordinates = validNavigationPoint(trackerTransmitterPoint)
-            ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
+          : state.trackerPairingCatId
+            ? `<span class="tracker-cat-pill is-active" aria-label="Kucing terhubung"><span class="tracker-cat-avatar"><span class="tracker-cat-initial">${escapeHtml(String(state.trackerPairingCatName || 'K').slice(0, 1).toUpperCase())}</span></span><span class="tracker-cat-copy"><b>${escapeHtml(state.trackerPairingCatName || 'Kucing')}</b></span></span>`
+            : '<button type="button" class="tracker-cat-empty" onclick="S.tab=1;S.sub[0]=0;R()">Tambah profil kucing</button>'
+        const isTransmitter = state.trackerRole === 'transmitter'
+        const catName = cat?.n || state.trackerPairingCatName || 'Kucing'
+        const point = state.trackedPosition
+        const userPoint = state.gpsPosition
+        const distance = validNavigationPoint(point) && validNavigationPoint(userPoint)
+          ? Math.round(distanceMeters(point, userPoint))
+          : null
+        let compassDirection = ''
+        if (validNavigationPoint(point) && validNavigationPoint(state.trackerNavigationPosition)) {
+          const toRadians = (degrees) => degrees * Math.PI / 180
+          const fromLatitude = toRadians(Number(state.trackerNavigationPosition.latitude))
+          const toLatitude = toRadians(Number(point.latitude))
+          const longitudeDelta = toRadians(
+            Number(point.longitude) - Number(state.trackerNavigationPosition.longitude),
+          )
+          const bearing = (Math.atan2(
+            Math.sin(longitudeDelta) * Math.cos(toLatitude),
+            Math.cos(fromLatitude) * Math.sin(toLatitude) -
+              Math.sin(fromLatitude) * Math.cos(toLatitude) * Math.cos(longitudeDelta),
+          ) * 180 / Math.PI + 360) % 360
+          compassDirection = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'][
+            Math.round(bearing / 45) % 8
+          ]
+        }
+        const battery = point?.battery_percent == null ? '—' : `${Math.round(Number(point.battery_percent))}%`
+        const accuracy = Number(point?.accuracy)
+        const signal = !Number.isFinite(accuracy)
+          ? 'Menunggu'
+          : accuracy <= 20 ? 'Kuat' : accuracy <= 50 ? 'Sedang' : 'Lemah'
+        const altitude = Number(point?.altitude)
+        const altitudeText = Number.isFinite(altitude) ? `${altitude.toFixed(1)} m` : '—'
+        const zoneDistance = validNavigationPoint(point) && validNavigationPoint(state.zone?.center)
+          ? distanceMeters(point, state.zone.center)
+          : null
+        const outsideZone = Boolean(state.zone?.on && zoneDistance !== null && zoneDistance > Number(state.zone.r || 100))
+        const activeAlert = state.trackerCriticalAlert
+        const activeWarning = (state.trackerAlerts ?? []).find((alert) =>
+          String(alert.type ?? '').startsWith('high-altitude') &&
+          Date.now() - Date.parse(alert.created_at) < 30 * 60 * 1000,
+        )
+        const hasSafeZone = Boolean(state.zone?.on && validNavigationPoint(state.zone?.center))
+        const isOnline = point && Date.now() - Date.parse(point.created_at) < 30000
+        const now = new Date(state.now ?? Date.now())
+        const range = state.trackerHistoryRange || 'today'
+        const rangeStart = new Date(now)
+        rangeStart.setHours(0, 0, 0, 0)
+        if (range === 'yesterday') rangeStart.setDate(rangeStart.getDate() - 1)
+        if (range === 'week') rangeStart.setDate(rangeStart.getDate() - 6)
+        const rangeEnd = new Date(now)
+        if (range === 'yesterday') {
+          rangeEnd.setTime(rangeStart.getTime())
+          rangeEnd.setHours(23, 59, 59, 999)
+        }
+        const history = [...new Map(
+          [...(state.trackerReportHistory ?? []), ...(state.trackedHistory ?? [])]
+            .filter((entry) => {
+              const time = Date.parse(entry.created_at)
+              return Number.isFinite(time) && time >= rangeStart.getTime() && time <= rangeEnd.getTime()
+            })
+            .map((entry) => [entry.id, entry]),
+        ).values()].sort((first, second) => Date.parse(first.created_at) - Date.parse(second.created_at))
+        let historyDistance = 0
+        let activeSeconds = 0
+        for (let index = 1; index < history.length; index += 1) {
+          const previous = history[index - 1]
+          const current = history[index]
+          const elapsed = (Date.parse(current.created_at) - Date.parse(previous.created_at)) / 1000
+          const segment = distanceMeters(previous, current)
+          if (elapsed > 0 && elapsed <= 1800) {
+            historyDistance += segment
+            if (segment / elapsed >= 0.3 || Number(current.speed ?? 0) >= 0.5) activeSeconds += elapsed
+          }
+        }
+        const maxAltitude = history.reduce((max, entry) =>
+          Number.isFinite(Number(entry.altitude)) ? Math.max(max, Number(entry.altitude)) : max, 0)
+        const formatDistance = (meters) => meters >= 1000
+          ? `${(meters / 1000).toFixed(1)} km`
+          : `${Math.round(meters)} m`
+        const formatActive = (seconds) => {
+          const minutes = Math.round(seconds / 60)
+          return minutes >= 60 ? `${Math.floor(minutes / 60)}j ${minutes % 60}m` : `${minutes}m`
+        }
+        const tabs = ['Ringkasan', 'Riwayat', 'Keamanan', 'Perangkat']
+        const tabButtons = tabs.map((label, index) =>
+          `<button type="button" role="tab" id="tracker-tab-${index}" aria-selected="${state.trackerPanelTab === index}" aria-controls="tracker-panel" class="${state.trackerPanelTab === index ? 'is-active' : ''}" onclick="setTrackerPanelTab(${index})">${label}</button>`,
+        ).join('')
+        const emergency = activeAlert || outsideZone
+        const statusText = activeAlert
+          ? activeAlert.message
+          : outsideZone
+            ? `${catName} keluar dari Zona Rumah`
+            : activeWarning
+              ? activeWarning.message
+              : `${catName} • ${isOnline ? hasSafeZone ? 'Aman di Zona Rumah' : 'Lokasi GPS aktif' : 'Menunggu sinyal GPS'}`
+        const statusClass = emergency
+          ? 'is-danger'
+          : activeWarning
+            ? 'is-warning'
+            : isOnline
+              ? 'is-safe'
+              : 'is-waiting'
+        const ringkasan = `<div class="tracker-panel-content tracker-summary-panel">
+          <div class="tracker-metric-grid">
+            <article><span>Jarak dari HP ini</span><strong>${distance === null ? '—' : formatDistance(distance)}</strong><small>${distance === null ? 'Nyalakan izin lokasi' : 'Perkiraan GPS'}</small></article>
+            <article><span>Ketinggian relatif</span><strong>${altitudeText}</strong><small>${Number.isFinite(altitude) && altitude > Number(state.trackerHeightLimit || 3) ? 'Tempat tinggi' : Number.isFinite(altitude) && altitude < 1.5 ? 'Lantai dasar' : 'Estimasi GPS'}</small></article>
+            <article><span>Baterai kalung</span><strong>${battery}</strong><small>Data sensor terbaru</small></article>
+            <article><span>Sinyal GPS</span><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
+          </div>
+          <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Ketinggian relatif dihitung dari titik awal HP 2; estimasi GPS dapat berubah dan bukan pengukuran barometer.</p>
+          ${state.trackerEmergencyMode ? `<div class="tracker-emergency-tools"><p>${escapeHtml(state.trackerNavigationMessage || 'Mode Kucing Hilang aktif. Ikuti arah ke titik terakhir kucing.')}</p><b>${escapeHtml(compassDirection ? `Arah ${compassDirection} · ${state.trackerNavigationDistanceMeters == null ? 'jarak dihitung dari GPS' : formatDistance(state.trackerNavigationDistanceMeters)}` : state.trackerNavigationDistanceMeters == null ? 'Arah lokasi terakhir' : formatDistance(state.trackerNavigationDistanceMeters))}</b><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan lokasi GPS Live</button><button type="button" class="btn o" onclick="stopTrackerNavigation();S.trackerEmergencyMode=false;R()">Akhiri Mode Darurat</button></div>` : ''}
+          <button type="button" class="tracker-emergency-button" onclick="activateTrackerEmergency()">${state.trackerEmergencyMode ? 'Mode Darurat Aktif' : 'Aktifkan Mode Darurat'}</button>
+        </div>`
+        const periodButtons = [
+          ['today', 'Hari Ini'],
+          ['yesterday', 'Kemarin'],
+          ['week', '7 Hari'],
+        ].map(([key, label]) =>
+          `<button type="button" class="${range === key ? 'is-active' : ''}" aria-pressed="${range === key}" onclick="setTrackerHistoryRange('${key}')">${label}</button>`,
+        ).join('')
+        const timeline = [...history].reverse().slice(0, 40).map((entry) => {
+          const date = new Date(entry.created_at)
+          const height = Number(entry.altitude)
+          const high = Number.isFinite(height) && height > Number(state.trackerHeightLimit || 3)
+          const time = date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+          return `<li class="${high ? 'is-high' : ''}"><time>${time}</time><div><b>${high ? 'Tempat Tinggi' : 'Titik singgah'}</b><span>${Number.isFinite(height) ? `${height.toFixed(1)} m${high ? ' • Tinggi' : ''}` : 'Ketinggian belum tersedia'}</span></div></li>`
+        }).join('')
+        const riwayat = `<div class="tracker-panel-content">
+          <div class="tracker-filter-tabs" role="group" aria-label="Rentang riwayat">${periodButtons}</div>
+          <div class="tracker-history-stats"><article><b>${formatDistance(historyDistance)}</b><span>Total Jarak</span></article><article><b>${formatActive(activeSeconds)}</b><span>Durasi Aktif</span></article><article><b>${maxAltitude ? `${maxAltitude.toFixed(1)} m` : '—'}</b><span>Maks Tinggi</span></article></div>
+          <p class="tracker-history-hint">Jejak rute dan titik tinggi ditampilkan di peta selama tab Riwayat terbuka.</p>
+          <ol class="tracker-timeline">${timeline || '<li class="tracker-timeline-empty">Belum ada riwayat pada rentang ini.</li>'}</ol>
+        </div>`
+        const keamanan = `<div class="tracker-panel-content tracker-security-panel">
+          <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Batas Zona Aman</b><p>Peringatkan saat kucing keluar dari area rumah.</p></div><label class="tracker-toggle"><input type="checkbox" ${state.zone?.on ? 'checked' : ''} onchange="setTrackerSafety('zone',this.checked)"><span></span><i class="sr-only">Aktifkan batas zona aman</i></label></div>
+            <label class="tracker-range-label">Radius <b class="tracker-zone-value">${Number(state.zone?.r || 100)} m</b></label><input type="range" min="50" max="500" step="10" value="${Number(state.zone?.r || 100)}" oninput="setTrackerZoneRadius(this.value)"><small>50 m – 500 m</small>
+          </article>
+          <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Peringatan Ketinggian</b><p>Kirim peringatan jika kucing diam di tempat tinggi (&gt; 30 detik).</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerHeightAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('height',this.checked)"><span></span><i class="sr-only">Aktifkan peringatan ketinggian</i></label></div>
+            <label class="tracker-range-label">Batas Tinggi <b class="tracker-height-value">${Number(state.trackerHeightLimit || 3).toFixed(1)} m</b></label><input type="range" min="1.5" max="10" step="0.5" value="${Number(state.trackerHeightLimit || 3)}" oninput="setTrackerHeightLimit(this.value)"><small>1,5 m – 10,0 m</small>
+          </article>
+          <article class="tracker-setting-card"><div class="tracker-setting-heading"><div><b>Deteksi Jatuh &amp; Darurat Kritis</b><p>Deteksi benturan atau perubahan ketinggian mendadak.</p></div><label class="tracker-toggle"><input type="checkbox" ${state.trackerFallAlertOn !== false ? 'checked' : ''} onchange="setTrackerSafety('fall',this.checked)"><span></span><i class="sr-only">Aktifkan deteksi jatuh dan darurat</i></label></div></article>
+          <div class="tracker-simulation"><b>Uji peringatan</b><p>Simulasi hanya untuk demonstrasi, bukan data sensor nyata.</p><button type="button" class="btn o" onclick="simulateTrackerAlert('height')">Simulasi Peringatan Ketinggian</button><button type="button" class="btn o" onclick="simulateTrackerAlert('critical')">Simulasi Peringatan Kritis</button></div>
+        </div>`
+        const pairingConnected = Boolean(state.trackerPairingStatus?.is_connected)
+        const pairingExpiry = state.trackerPairingStatus?.expires_at
+          ? new Date(state.trackerPairingStatus.expires_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+          : ''
+        const deviceTab = state.trackerPairingCode && state.trackerPairingCatId
+          ? `<div class="tracker-panel-content">
+              <article class="tracker-device-card"><div class="tracker-device-heading"><div><b>Mode Kalung Aktif</b><span>HP ini mengirim GPS untuk ${escapeHtml(state.trackerPairingCatName || 'kucing')}</span></div><span class="tracker-connected-badge">${state.trackerTransmitting ? 'Live' : 'Siap'}</span></div>
+                <div class="tracker-device-grid"><div><span>Baterai</span><b>${state.trackerBatteryPercent == null ? '—' : `${state.trackerBatteryPercent}%`}</b></div><div><span>Sinyal GPS</span><b>${escapeHtml(state.trackerSatelliteStatus || 'Mencari…')}</b></div><div><span>Sensor ketinggian</span><b>${Number.isFinite(altitude) ? `GPS ${altitude.toFixed(1)} m` : `Demo ${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m`}</b></div><div><span>Sensor gerak</span><b>${escapeHtml(state.trackerMotionStatus || (state.trackerTransmitting ? 'Aktif' : 'Menunggu'))}</b></div></div>
+                <button type="button" class="btn tracker-device-action ${state.trackerTransmitting ? 'is-stop' : ''}" onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pemantauan' : 'Jadikan HP Ini Sebagai Kalung'}</button>
+                <label class="tracker-range-label">Simulasi ketinggian <b class="tracker-demo-altitude">${Number(state.trackerDemoAltitude ?? 0.8).toFixed(1)} m</b></label><input type="range" min="0" max="10" step="0.1" value="${Number(state.trackerDemoAltitude ?? 0.8)}" oninput="setTrackerDemoValue('altitude',this.value)"><label class="tracker-range-label">Simulasi guncangan <b class="tracker-demo-motion">${Number(state.trackerDemoMotion ?? 0)}%</b></label><input type="range" min="0" max="100" step="1" value="${Number(state.trackerDemoMotion ?? 0)}" oninput="setTrackerDemoValue('motion',this.value)">
+                <button type="button" class="btn o" onclick="releasePairedTracker()">Lepas perangkat ini</button>
+                ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${escapeHtml(state.trackerTransmitError)}</p>` : ''}
+              </article>
+            </div>`
+          : pairingConnected
+            ? `<div class="tracker-panel-content"><article class="tracker-device-card"><div class="tracker-device-heading"><div><b>Kalung GPS / HP 2 • Terhubung</b><span>${escapeHtml(catName)}</span></div><span class="tracker-connected-badge">Terhubung</span></div>
+              <div class="tracker-device-grid"><div><span>Baterai</span><b>${battery}</b></div><div><span>Sinyal GPS</span><b>${signal}</b></div><div><span>Sensor Ketinggian</span><b>${altitudeText}</b></div><div><span>Sensor Gerak</span><b>${isOnline ? 'Aktif' : 'Menunggu'}</b></div></div>
+              <small>Sinkron terakhir: ${state.trackerPairingStatus?.last_sync_at ? new Date(state.trackerPairingStatus.last_sync_at).toLocaleString('id-ID') : 'Menunggu lokasi GPS'}</small>
+              <div class="tracker-device-actions"><button type="button" class="btn o" onclick="sendTrackerDeviceCommand('alarm')">Bunyikan Buzzer / Alarm HP 2</button><button type="button" class="btn o" onclick="sendTrackerDeviceCommand('signal')">Nyalakan Sinyal / LED</button></div>
+              <button type="button" class="btn o" onclick="disconnectTrackerPairing()">Putuskan Perangkat</button>
+            </article></div>`
+            : `<div class="tracker-panel-content tracker-pairing-layout">
+                <article class="tracker-setting-card"><b>HP 1 • Pemantau</b><p>Masukkan kode dari HP 2 untuk menerima lokasi. Masuk dengan akun pemilik kucing.</p><label for="tracker-pairing-input">Kode Pairing 6-Digit</label><input id="tracker-pairing-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000"><button type="button" class="btn tracker-device-action" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairing()">Hubungkan Perangkat</button>${state.trackerPairingCode && !state.trackerPairingCatId ? `<p>Kode terbaru: <b>${escapeHtml(state.trackerPairingCode)}</b>${pairingExpiry ? ` · berlaku sampai ${pairingExpiry}` : ''}</p>` : ''}<button type="button" class="btn o" ${state.trackerPairingBusy || !cat ? 'disabled' : ''} onclick="createTrackerPairing()">Buat Kode Pairing untuk HP 2</button></article>
+                <article class="tracker-setting-card"><b>HP 2 • Kalung</b><p>Pakai kode enam digit dari HP pemantau. Izin GPS harus aktif agar lokasi terkirim.</p><label for="tracker-pairing-input-secondary">Kode Pairing 6-Digit</label><input id="tracker-pairing-input-secondary" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="Masukkan kode"><button type="button" class="btn o" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairingFromSecondary()">Hubungkan HP Ini</button></article>
+              </div>`
+        const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]
+        const tabContent = tabsContent[Number(state.trackerPanelTab) || 0]
+        const emergencyBanner = activeAlert
+          ? `<div class="tracker-critical-banner" role="alert"><b>🚨 DARURAT KRITIS</b><span>${escapeHtml(activeAlert.message)}</span><div><button type="button" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button><button type="button" onclick="markTrackerSafe()">Tandai Sudah Dicek / Aman</button></div></div>`
+          : outsideZone
+            ? `<div class="tracker-critical-banner tracker-zone-banner" role="alert"><b>Di luar Zona Aman</b><span>${escapeHtml(statusText)}</span><div><button type="button" onclick="shareTrackerLocation()">Bagikan Lokasi GPS Live</button></div></div>`
             : ''
-        const modePanel = mode === 'transmitter'
-          ? `<section class="card tracker-mode-card tracker-transmitter-card" aria-label="Pemancar GPS kalung">
-              <h2>Mode Kalung</h2>
-              <p class="tracker-mode-description">HP kedua hanya mengirim paket sensor GPS nyata; tidak ada lokasi simulasi.</p>
-              <div class="tracker-transmitter-actions">
-                <button type="button" class="btn tracker-transmitter-start ${state.trackerTransmitting ? 'is-stop' : ''}" ${cat ? '' : 'disabled'} onclick="toggleTrackerTransmitter()">${state.trackerTransmitting ? 'Hentikan Pemancar' : 'Mulai Pancarkan GPS Kalung'}</button>
-              </div>
-              <div class="tracker-transmitter-diagnostics" aria-live="polite">
-                <div class="tracker-transmitter-signal ${state.trackerTransmitting && validNavigationPoint(trackerTransmitterPoint) ? 'is-active' : ''}" role="status"><b>Status Sinyal Satelit</b><span class="tracker-status-dot"></span><span>${escapeHtml(state.trackerSatelliteStatus || 'Mencari Satelit...')}</span></div>
-                <div><span>Koordinat Aktif</span><b>${coordinates ? escapeHtml(coordinates) : 'Menunggu GPS'}</b></div>
-                <div><span>Baterai Kalung</span><b>${state.trackerBatteryPercent == null ? 'Tidak tersedia' : `${Math.round(Number(state.trackerBatteryPercent))}%`}</b></div>
-                <div><span>Terakhir Terkirim</span><b>${state.trackerLastPacketAt ? escapeHtml(new Date(state.trackerLastPacketAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })) : 'Belum ada paket'}</b></div>
-              </div>
-              ${state.trackerTransmitting ? `<div class="tracker-transmitter-meta">${Number(state.trackerPackageCount || 0)} paket terkirim${state.trackerBatteryPercent == null ? ' · data baterai tidak didukung perangkat' : ''}</div>` : ''}
-              ${state.trackerTransmitError ? `<p class="tracker-transmitter-error" role="alert">${escapeHtml(state.trackerTransmitError)}</p>` : ''}
-            </section>`
-          : window.gps()
+        const photo = cat?.photo
+          ? `<img src="${escapeHtml(cat.photo)}" alt="" class="tracker-status-photo">`
+          : `<span class="tracker-status-photo tracker-status-initial">${escapeHtml(String(catName).slice(0, 1).toUpperCase())}</span>`
+        const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
+          ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
+          : ''
         return `<main class="tracker-page app-page">
-          <header class="tracker-header page-header">
-            <div class="page-title-block"><h1>Lacak</h1><p class="subtitle">Pantau lokasi dan zona aman kucingmu</p></div>
-            <div class="seg tracker-mode-switch" role="group" aria-label="Mode pelacakan">
-              <button type="button" class="chip ${mode === 'monitor' ? 'on' : ''}" aria-pressed="${mode === 'monitor'}" onclick="setTrackerTransmitterMode(false)">Pantau</button>
-              <button type="button" class="chip ${mode === 'transmitter' ? 'on' : ''}" aria-pressed="${mode === 'transmitter'}" ${cats.length ? '' : 'disabled'} onclick="setTrackerTransmitterMode(true)">Mode Kalung</button>
-            </div>
-          </header>
-          <section class="card tracker-profile-card" aria-label="Pemilih profil kucing">
-            <div class="tracker-cat-card" role="group" aria-label="Pilih kucing">${profilePills}</div>
+          <header class="tracker-header page-header"><div class="page-title-block"><h1>Lacak</h1><p class="subtitle">Lokasi, keamanan, dan aktivitas ${escapeHtml(catName)}</p></div>${profilePills}</header>
+          ${emergencyBanner}
+          <div class="tracker-map-wrap">
+            ${window.mapv()}
+            <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
+          </div>
+          <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan">
+            <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
+            <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
           </section>
-          <div class="tracker-map-wrap">${window.mapv()}</div>
-          ${modePanel}
+          ${isTransmitter ? `<div class="tracker-transmitter-live" role="status"><span>Mode Kalung ${state.trackerTransmitting ? 'aktif' : 'dijeda'}</span><span>${escapeHtml(transmitterCoordinates || 'Menunggu GPS')}</span></div>` : ''}
         </main>`
       }
       window.setSafeZoneCenterFromMap = (latitude, longitude) => {
@@ -2228,6 +2829,7 @@ function App() {
       }
       window.dismissTrackerAlert = (alertId) => {
         state.trackerAlerts = (state.trackerAlerts ?? []).filter((alert) => alert.id !== alertId)
+        if (state.trackerCriticalAlert?.id === alertId) state.trackerCriticalAlert = null
         window.R()
       }
       const originalTrackerReports = window.lost
@@ -2357,7 +2959,10 @@ function App() {
         trackerMonitorInterval = undefined
         window.clearInterval(trackerNowInterval)
         trackerNowInterval = undefined
+        window.clearInterval(trackerPairingStatusInterval)
+        trackerPairingStatusInterval = undefined
         stopTrackerRealtime()
+        document.body.classList.remove('tracker-signal-flash')
         trackerAddressController?.abort()
         trackerAddressController = undefined
         removeTrackerMap()
@@ -2525,12 +3130,21 @@ function App() {
             state.tab === 2
               ? state.trackedPosition || trackerFallbackPoint
               : state.trackedPosition
-          const todayStart = new Date(state.now ?? Date.now())
-          todayStart.setHours(0, 0, 0, 0)
+          const historyStart = new Date(state.now ?? Date.now())
+          historyStart.setHours(0, 0, 0, 0)
+          if (state.trackerHistoryRange === 'yesterday') historyStart.setDate(historyStart.getDate() - 1)
+          if (state.trackerHistoryRange === 'week') historyStart.setDate(historyStart.getDate() - 6)
+          const historyEnd = new Date(state.now ?? Date.now())
+          if (state.trackerHistoryRange === 'yesterday') {
+            historyEnd.setTime(historyStart.getTime())
+            historyEnd.setHours(23, 59, 59, 999)
+          }
           const trackerTrailHistory = (state.trackerReportHistory ?? state.trackedHistory ?? [])
             .filter((point) => {
               const timestamp = Date.parse(point.created_at)
-              return Number.isFinite(timestamp) && timestamp >= todayStart.getTime()
+              return Number.isFinite(timestamp) &&
+                timestamp >= historyStart.getTime() &&
+                timestamp <= historyEnd.getTime()
             })
           syncTrackerMap(
             trackerPoint,
@@ -2540,7 +3154,7 @@ function App() {
             false,
             state.tab === 2 &&
               state.trackerRole !== 'transmitter' &&
-              state.trackerShowTrail
+              state.trackerPanelTab === 1
               ? trackerTrailHistory
               : [],
             state.trackerNavigationPosition,
@@ -2551,7 +3165,7 @@ function App() {
             trackerFallbackPoint,
             state.tab === 2 &&
               state.trackerRole !== 'transmitter' &&
-              state.trackerShowTrail,
+              state.trackerPanelTab === 1,
             state.tab === 2 &&
               state.trackerRole !== 'transmitter' &&
               state.trackerZoneSettingsOpen,
@@ -2559,6 +3173,14 @@ function App() {
             state.gpsPosition,
             state.tab === 2 && state.trackerRole !== 'transmitter',
             state.tab === 2 && state.trackerRole !== 'transmitter',
+            getSelectedTrackerCat()?.n || state.trackerPairingCatName || 'Kucing',
+            Number(state.trackerHeightLimit) || 3,
+            Boolean(state.trackerCriticalAlert || (
+              state.zone?.on &&
+              validNavigationPoint(state.trackedPosition) &&
+              validNavigationPoint(state.zone?.center) &&
+              distanceMeters(state.zone.center, state.trackedPosition) > Number(state.zone.r || 100)
+            )),
           )
         } else {
           removeTrackerMap()
@@ -2706,7 +3328,7 @@ function App() {
         legacyState.wmap = loaded.preferences.waterMap ?? {}
         const savedZone = loaded.preferences.zone ?? {}
         legacyState.zone = {
-          r: [50, 100, 250].includes(Number(savedZone.r)) ? Number(savedZone.r) : 100,
+          r: Math.min(500, Math.max(50, Number(savedZone.r) || 100)),
           on: savedZone.on ? 1 : 0,
           center:
             Number.isFinite(Number(savedZone.centerLat)) &&
@@ -2726,6 +3348,24 @@ function App() {
         legacyState.lastLocationTimestamp = null
         legacyState.now = Date.now()
         legacyState.trackerAlerts = loaded.preferences.trackerAlerts ?? []
+        legacyState.trackerCriticalAlert = legacyState.trackerAlerts.find((alert) =>
+          ['critical-fall', 'possible-fall'].includes(alert.type),
+        ) ?? null
+        legacyState.trackerEmergencyMode = false
+        const savedSafety = loaded.preferences.trackerSafety ?? {}
+        legacyState.trackerHeightAlertOn = savedSafety.heightOn !== false
+        legacyState.trackerHeightLimit = Math.min(10, Math.max(1.5, Number(savedSafety.heightLimit) || 3))
+        legacyState.trackerFallAlertOn = savedSafety.fallOn !== false
+        legacyState.trackerPanelTab = 0
+        legacyState.trackerHistoryRange = 'today'
+        try {
+          const savedPairing = JSON.parse(window.localStorage.getItem('kk-tracker-pairing') || 'null')
+          legacyState.trackerPairingCode = /^\d{6}$/.test(savedPairing?.code) ? savedPairing.code : ''
+          legacyState.trackerPairingCatId = savedPairing?.catId || null
+          legacyState.trackerPairingCatName = savedPairing?.catName || ''
+        } catch (error) {
+          console.warn('Data pairing lokal tidak dapat dibaca.', error)
+        }
         legacyState.trackerAlertStates = {}
         legacyState.trackerConditionStates = {}
         legacyState.trackerStatus = ''
