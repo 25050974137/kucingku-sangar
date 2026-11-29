@@ -2444,6 +2444,19 @@ function App() {
         input.value = value
         state.trackerPairingSecondaryInput = value
       }
+      window.copyTrackerPairingCode = async () => {
+        if (!/^\d{6}$/.test(state.trackerPairingCode || '')) {
+          window.toast('Buat kode pairing di HP 1 terlebih dahulu.')
+          return
+        }
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error('Clipboard tidak tersedia di browser ini.')
+          await navigator.clipboard.writeText(state.trackerPairingCode)
+          window.toast('Kode pairing disalin.')
+        } catch (error) {
+          showError(error)
+        }
+      }
       window.sendTrackerDeviceCommand = async (command) => {
         const cat = getSelectedTrackerCat()
         if (!activeUser || !cat?.trackingId) {
@@ -2939,7 +2952,7 @@ function App() {
               <button type="button" class="btn o" onclick="disconnectTrackerPairing()">Putuskan Perangkat</button>
             </article></div>`
             : `<div class="tracker-panel-content tracker-pairing-layout">
-                <article class="tracker-setting-card"><b>HP 1 • Pemantau</b><p>Buat kode di HP ini, lalu masukkan kode tersebut di HP 2. Status akan berubah otomatis setelah HP 2 tersambung.</p>${state.trackerPairingCode && !state.trackerPairingCatId ? `<div class="tracker-pairing-waiting" role="status"><span>Kode untuk HP 2</span><b>${escapeHtml(state.trackerPairingCode)}</b><small>Menunggu HP 2 tersambung${pairingExpiry ? ` · berlaku sampai ${pairingExpiry}` : ''}</small></div>` : ''}<button type="button" class="btn tracker-device-action" ${state.trackerPairingBusy || !cat ? 'disabled' : ''} onclick="createTrackerPairing()">${state.trackerPairingCode && !state.trackerPairingCatId ? 'Buat Kode Baru' : 'Buat Kode Pairing untuk HP 2'}</button></article>
+                <article class="tracker-setting-card"><b>HP 1 • Pemantau</b><p>Buat kode di HP ini, lalu masukkan kode tersebut di HP 2. Status akan berubah otomatis setelah HP 2 tersambung.</p>${state.trackerPairingCode && !state.trackerPairingCatId ? `<div class="tracker-pairing-waiting" role="status"><span>Kode untuk HP 2</span><b>${escapeHtml(state.trackerPairingCode)}</b><small>Menunggu HP 2 tersambung${pairingExpiry ? ` · berlaku sampai ${pairingExpiry}` : ''}</small><button type="button" class="btn o" onclick="copyTrackerPairingCode()">Salin Kode</button><small>Kode berlaku 10 menit dan hanya bisa digunakan sekali. Membuat kode baru akan membatalkan kode ini.</small></div>` : ''}<button type="button" class="btn tracker-device-action" ${state.trackerPairingBusy || !cat ? 'disabled' : ''} onclick="createTrackerPairing()">${state.trackerPairingCode && !state.trackerPairingCatId ? 'Buat Kode Baru' : 'Buat Kode Pairing untuk HP 2'}</button></article>
                 <article class="tracker-setting-card"><b>HP 2 • Kalung</b><p>Masukkan kode enam digit yang tampil di HP 1. Izin lokasi harus aktif untuk mengirim GPS.</p><label for="tracker-pairing-input-secondary">Kode Pairing 6-Digit</label><input id="tracker-pairing-input-secondary" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="Masukkan kode" value="${escapeHtml(state.trackerPairingSecondaryInput || '')}" oninput="setTrackerPairingInput(this)"><button type="button" class="btn o" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairingFromSecondary()">Hubungkan HP Ini</button></article>
               </div>`
         const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]

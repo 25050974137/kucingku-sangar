@@ -268,7 +268,11 @@ export async function claimTrackerPairing(userId, code) {
   const rows = await resultOrThrow(
     client().rpc('claim_tracker_pairing', { p_pairing_code: code }),
   )
-  if (!rows[0]) throw new Error('Kode tidak valid, kedaluwarsa, sudah digunakan, atau percobaan pairing sedang dibatasi.')
+  if (!rows[0]) {
+    throw new Error(
+      'Kode tidak cocok, sudah kedaluwarsa (10 menit), atau sudah dipakai. Buat kode baru di HP 1 dan gunakan kode terbaru. Jika sudah 5 kali gagal, tunggu 15 menit sebelum mencoba lagi.',
+    )
+  }
   return rows[0]
 }
 

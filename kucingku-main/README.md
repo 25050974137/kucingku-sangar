@@ -24,6 +24,13 @@ Data per akun disimpan pada tabel khusus; data awal prototipe tidak dipakai. Bar
 
 Tab Lacak memakai profil kucing aktif, bukan input ID manual. Untuk simulasi dua HP, masuk dengan akun yang sama di kedua perangkat, pilih profil yang sama, lalu set satu perangkat ke **Mode Pemantau** dan perangkat lainnya ke **Mode Pemancar GPS / Kalung**. Pemancar mengirim lokasi, akurasi, baterai, ketinggian, kecepatan, dan arah ke `public.cat_locations` menggunakan UUID internal `cat_id`; pemantau membaca perubahan melalui Supabase Realtime yang dibatasi RLS ke pemilik kucing. Tab Lacak menampilkan kecepatan dalam m/s, aktivitas, arah, akurasi GPS, serta perkiraan mdpl. Jika sensor kecepatan tidak tersedia, kecepatan diperkirakan dari dua titik lokasi terbaru dan diabaikan jika perpindahannya masih dalam toleransi akurasi GPS. Ketinggian GPS adalah perkiraan dan dapat berbeda dari mdpl sebenarnya. Pemancar meminta izin lokasi presisi dan mengirim paket minimal setiap 4 detik. Jika perangkat berada di dalam ruangan, mulai pancarkan GPS lalu gunakan **Simulasi Jalan Otomatis** setelah koordinat pertama diterima. Browser HP memerlukan HTTPS (atau localhost); Android memerlukan izin lokasi di manifest. Jalankan migrasi `20261120000000_cat_locations.sql` dan `20261128100000_optional_cat_location_battery.sql` beserta migrasi lain secara berurutan. Migrasi tracker lama tetap tersedia untuk kompatibilitas data; UI Lacak terbaru memakai `cat_locations`.
 
+### Memasangkan dua HP di tab Perangkat
+
+1. Di HP 1, buka **Lacak → Perangkat** dan pilih **Buat Kode Pairing untuk HP 2**.
+2. Salin kode yang tampil di HP 1, lalu masukkan ke kolom HP 2 dan tekan **Hubungkan HP Ini**. Status HP 1 akan berubah otomatis.
+3. Kode berlaku 10 menit dan hanya dapat digunakan sekali. Jika kode gagal atau sudah dipakai, buat kode baru. Setelah 5 percobaan gagal, tunggu 15 menit sebelum mencoba lagi.
+4. Setelah tersambung, aktifkan **Jadikan HP Ini Sebagai Kalung** di HP 2 dan izinkan akses lokasi.
+
 ## Komunitas › Klinik
 
 Peta Klinik memakai Leaflet dengan tile OpenStreetMap (atribusi ditampilkan pada peta). URL tile dapat diganti melalui `VITE_MAP_TILE_URL` di `.env`, misalnya ke penyedia tile gratis lain sesuai syarat penggunaan penyedia tersebut. Photon menyediakan saran lokasi; pencarian langsung memakai Photon dengan fallback ke Nominatim. Pencarian tempat menggunakan Overpass. Semua permintaan Photon, Nominatim, dan Overpass dijalankan melalui Supabase Edge Function `places-proxy`, yang memerlukan sesi pengguna. Nominatim dibatasi ke Indonesia dan dijadwalkan maksimal satu permintaan per detik; permintaan proxy pengguna dibatasi 60 per menit. Hasil Overpass disimpan di `places_cache` selama 24 jam.
