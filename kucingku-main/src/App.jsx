@@ -89,6 +89,8 @@ function escapeHtml(value) {
 }
 
 let trackerMap
+let trackerTileLayer
+let trackerTileFallbackUsed = false
 let trackerMapElement
 let trackerMapMiniMode = false
 let trackerMapFallbackCenter
@@ -128,6 +130,8 @@ function addMapOverlayButton(map, className, label, content, onClick) {
 
 function removeTrackerMap() {
   trackerMap?.remove()
+  trackerTileLayer = undefined
+  trackerTileFallbackUsed = false
   trackerCenterButton?.remove()
   trackerMap = undefined
   trackerMapElement = undefined
@@ -164,9 +168,36 @@ function createTrackerIcon(photo, critical = false) {
   return L.divIcon({
     className: 'tracker-cat-icon',
     html: marker,
-    iconSize: [48, 48],
-    iconAnchor: [24, 24],
+    iconSize: [54, 54],
+    iconAnchor: [27, 27],
   })
+}
+
+function createTrackerHomeIcon() {
+  return L.divIcon({
+    className: 'tracker-home-icon',
+    html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+  })
+}
+
+function addTrackerTileLayer(map) {
+  const attribution = '&copy; OpenStreetMap &copy; CARTO'
+  trackerTileLayer = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    { maxZoom: 19, attribution, subdomains: 'abcd' },
+  )
+  trackerTileLayer.on('tileerror', () => {
+    if (trackerTileFallbackUsed || !trackerMap) return
+    trackerTileFallbackUsed = true
+    trackerMap.removeLayer(trackerTileLayer)
+    trackerTileLayer = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/positron/{z}/{x}/{y}{r}.png',
+      { maxZoom: 19, attribution, subdomains: 'abcd' },
+    ).addTo(trackerMap)
+  })
+  trackerTileLayer.addTo(map)
 }
 
 function syncTrackerNavigationLayers(
@@ -289,7 +320,11 @@ function syncTrackerHeightMarkers(history, heightLimit) {
       weight: 2,
       fillColor: '#f97316',
       fillOpacity: 1,
-    }).addTo(trackerMap).bindTooltip(`Tempat tinggi · ${Number(entry.altitude).toFixed(1)} m`),
+    }).addTo(trackerMap).bindTooltip(`${Number(entry.altitude).toFixed(1)} m`, {
+      permanent: true,
+      direction: 'top',
+      className: 'tracker-height-tooltip',
+    }),
   )
   trackerHeightPointsSignature = signature
 }
@@ -316,6 +351,7 @@ function syncTrackerMap(
   catName = 'Kucing',
   heightLimit = 3,
   criticalAlert = false,
+  historyRoute = false,
 ) {
   const element = document.querySelector('#tracker-live-map')
   if (!element) {
@@ -420,34 +456,25 @@ function syncTrackerMap(
         trackerZoneCircle.setLatLng(zoneCoordinates)
         trackerZoneCircle.setRadius(zoneRadius)
         trackerZoneCircle.setStyle({
-          color: '#3b82f6',
+          color: '#2563eb',
           fillColor: '#3b82f6',
-          fillOpacity: 0.12,
-          weight: 2,
+          fillOpacity: 0.14,
+          weight: 1.5,
         })
-        const label = homeZoneConfigured
-          ? 'Zona Aman Rumah'
-          : 'Area sementara · atur Zona Rumah'
+        const label = `Zona Aman • ${Math.round(zoneRadius)}m`
         if (trackerZoneCircle.getTooltip()) trackerZoneCircle.setTooltipContent(label)
-        else trackerZoneCircle.bindTooltip(label)
+        else trackerZoneCircle.bindTooltip(label, { className: 'tracker-zone-tooltip' })
       } else {
         trackerZoneCircle = L.circle(zoneCoordinates, {
           radius: zoneRadius,
-          color: '#3b82f6',
+          color: '#2563eb',
           fillColor: '#3b82f6',
-          fillOpacity: 0.12,
-          weight: 2,
+          fillOpacity: 0.14,
+          weight: 1.5,
           interactive: !centerOnPoint,
-        }).addTo(trackerMap).bindTooltip(
-          homeZoneConfigured ? 'Zona Aman Rumah' : 'Area sementara · atur Zona Rumah',
-        )
+        }).addTo(trackerMap).bindTooltip(`Zona Aman • ${Math.round(zoneRadius)}m`, { className: 'tracker-zone-tooltip' })
         trackerHomeMarker = L.marker(zoneCoordinates, {
-          icon: L.divIcon({
-            className: 'tracker-home-icon',
-            html: '<span aria-hidden="true">⌂</span>',
-            iconSize: [30, 30],
-            iconAnchor: [15, 15],
-          }),
+          icon: createTrackerHomeIcon(),
           interactive: false,
         }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
       }
@@ -459,12 +486,7 @@ function syncTrackerMap(
       if (trackerHomeMarker) trackerHomeMarker.setLatLng(zoneCoordinates)
       else {
         trackerHomeMarker = L.marker(zoneCoordinates, {
-          icon: L.divIcon({
-            className: 'tracker-home-icon',
-            html: '<span aria-hidden="true">⌂</span>',
-            iconSize: [30, 30],
-            iconAnchor: [15, 15],
-          }),
+          icon: createTrackerHomeIcon(),
           interactive: false,
         }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
       }
@@ -474,8 +496,17 @@ function syncTrackerMap(
     }
     if (routeCoordinates.length > 1 && trackerRouteLine) {
       trackerRouteLine.setLatLngs(routeCoordinates)
+      trackerRouteLine.setStyle({
+        color: '#2563eb',
+        weight: 3.5,
+        dashArray: historyRoute ? null : '4 6',
+      })
     } else if (routeCoordinates.length > 1) {
-      trackerRouteLine = L.polyline(routeCoordinates, { color: '#2563eb', weight: 4 }).addTo(trackerMap)
+      trackerRouteLine = L.polyline(routeCoordinates, {
+        color: '#2563eb',
+        weight: 3.5,
+        dashArray: historyRoute ? null : '4 6',
+      }).addTo(trackerMap)
     } else if (trackerRouteLine) {
       trackerRouteLine.remove()
       trackerRouteLine = undefined
@@ -529,10 +560,7 @@ function syncTrackerMap(
     boxZoom: !centerOnPoint,
     keyboard: !centerOnPoint,
   }).setView(coordinates, hasPoint ? 16 : 13, { animate: false })
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors',
-  }).addTo(trackerMap)
+  addTrackerTileLayer(trackerMap)
   trackerMapFallbackCenter = {
     latitude: Number(fallbackCenter.latitude),
     longitude: Number(fallbackCenter.longitude),
@@ -555,28 +583,22 @@ function syncTrackerMap(
   if (zoneCoordinates && zoneCoordinates.every(Number.isFinite)) {
     trackerZoneCircle = L.circle(zoneCoordinates, {
       radius: zoneRadius,
-      color: '#3b82f6',
+      color: '#2563eb',
       fillColor: '#3b82f6',
-      fillOpacity: 0.12,
-      weight: 2,
+      fillOpacity: 0.14,
+      weight: 1.5,
       interactive: !centerOnPoint,
-    }).addTo(trackerMap).bindTooltip(
-      homeZoneConfigured ? 'Zona Aman Rumah' : 'Area sementara · atur Zona Rumah',
-    )
+    }).addTo(trackerMap).bindTooltip(`Zona Aman • ${Math.round(zoneRadius)}m`, { className: 'tracker-zone-tooltip' })
     trackerHomeMarker = L.marker(zoneCoordinates, {
-      icon: L.divIcon({
-        className: 'tracker-home-icon',
-        html: '<span aria-hidden="true">⌂</span>',
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-      }),
+      icon: createTrackerHomeIcon(),
       interactive: false,
     }).addTo(trackerMap).bindTooltip('Rumah', { direction: 'top', offset: [0, -12] })
   }
   if (routeCoordinates.length > 1) {
     trackerRouteLine = L.polyline(routeCoordinates, {
       color: '#2563eb',
-      weight: 4,
+      weight: 3.5,
+      dashArray: historyRoute ? null : '4 6',
       interactive: !centerOnPoint,
     }).addTo(trackerMap)
   }
@@ -2731,10 +2753,10 @@ function App() {
               : 'is-waiting'
         const ringkasan = `<div class="tracker-panel-content tracker-summary-panel">
           <div class="tracker-metric-grid">
-            <article><span>Jarak dari HP ini</span><strong>${distance === null ? '—' : formatDistance(distance)}</strong><small>${distance === null ? 'Nyalakan izin lokasi' : 'Perkiraan GPS'}</small></article>
-            <article><span>Ketinggian relatif</span><strong>${altitudeText}</strong><small>${Number.isFinite(altitude) && altitude > Number(state.trackerHeightLimit || 3) ? 'Tempat tinggi' : Number.isFinite(altitude) && altitude < 1.5 ? 'Lantai dasar' : 'Estimasi GPS'}</small></article>
-            <article><span>Baterai kalung</span><strong>${battery}</strong><small>Data sensor terbaru</small></article>
-            <article><span>Sinyal GPS</span><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
+            <article><span><i aria-hidden="true">📍</i> Jarak dari HP ini</span><strong>${distance === null ? '—' : formatDistance(distance)}</strong><small>${distance === null ? 'Nyalakan izin lokasi' : 'Perkiraan GPS'}</small></article>
+            <article><span><i aria-hidden="true">⛰️</i> Ketinggian relatif</span><strong>${altitudeText}</strong><small>${Number.isFinite(altitude) && altitude > Number(state.trackerHeightLimit || 3) ? 'Tempat tinggi' : Number.isFinite(altitude) && altitude < 1.5 ? 'Lantai dasar' : 'Estimasi GPS'}</small></article>
+            <article><span><i aria-hidden="true">🔋</i> Baterai kalung</span><strong>${battery}</strong><small>Data sensor terbaru</small></article>
+            <article><span><i aria-hidden="true">📶</i> Sinyal GPS</span><strong>${signal}</strong><small>${Number.isFinite(accuracy) ? `Akurasi ±${Math.round(accuracy)} m` : 'Belum ada data'}</small></article>
           </div>
           <div class="tracker-normal-card ${emergency ? 'is-danger' : activeWarning ? 'is-warning' : ''}" role="status">${emergency ? 'Perlu perhatian • Periksa lokasi kucing' : activeWarning ? 'Peringatan ketinggian aktif • Periksa kondisi kucing' : 'Kondisi Normal • Tidak ada peringatan aktif'}</div><p class="tracker-history-hint">Ketinggian relatif dihitung dari titik awal HP 2; estimasi GPS dapat berubah dan bukan pengukuran barometer.</p>
           ${state.trackerEmergencyMode ? `<div class="tracker-emergency-tools"><p>${escapeHtml(state.trackerNavigationMessage || 'Mode Kucing Hilang aktif. Ikuti arah ke titik terakhir kucing.')}</p><b>${escapeHtml(compassDirection ? `Arah ${compassDirection} · ${state.trackerNavigationDistanceMeters == null ? 'jarak dihitung dari GPS' : formatDistance(state.trackerNavigationDistanceMeters)}` : state.trackerNavigationDistanceMeters == null ? 'Arah lokasi terakhir' : formatDistance(state.trackerNavigationDistanceMeters))}</b><button type="button" class="btn o" onclick="shareTrackerLocation()">Bagikan lokasi GPS Live</button><button type="button" class="btn o" onclick="stopTrackerNavigation();S.trackerEmergencyMode=false;R()">Akhiri Mode Darurat</button></div>` : ''}
@@ -2805,17 +2827,19 @@ function App() {
         const photo = cat?.photo
           ? `<img src="${escapeHtml(cat.photo)}" alt="" class="tracker-status-photo">`
           : `<span class="tracker-status-photo tracker-status-initial">${escapeHtml(String(catName).slice(0, 1).toUpperCase())}</span>`
+        const distancePill = `<div class="tracker-distance-pill">${distance === null ? 'Jarak Anda —' : `${formatDistance(distance)} dari Anda`}</div>`
         const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
           ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
           : ''
         return `<main class="tracker-page app-page">
-          <header class="tracker-header page-header"><div class="page-title-block"><h1>Lacak</h1><p class="subtitle">Lokasi, keamanan, dan aktivitas ${escapeHtml(catName)}</p></div>${profilePills}</header>
-          ${emergencyBanner}
           <div class="tracker-map-wrap">
             ${window.mapv()}
-            <div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>
+            ${emergency ? emergencyBanner : `<div class="tracker-status-pill ${statusClass}" role="status">${photo}<span class="tracker-status-indicator"></span><b>${escapeHtml(statusText)}</b></div>`}
+            ${distancePill}
           </div>
           <section class="tracker-bottom-sheet" aria-label="Informasi pelacakan">
+            <div class="tracker-sheet-handle" aria-hidden="true"></div>
+            <div class="tracker-sheet-cat-select" aria-label="Pilih profil kucing">${profilePills}</div>
             <div class="tracker-tabs" role="tablist" aria-label="Informasi Lacak">${tabButtons}</div>
             <div id="tracker-panel" role="tabpanel" aria-labelledby="tracker-tab-${Number(state.trackerPanelTab) || 0}">${tabContent}</div>
           </section>
@@ -3133,10 +3157,10 @@ function App() {
               : state.trackedPosition
           const historyStart = new Date(state.now ?? Date.now())
           historyStart.setHours(0, 0, 0, 0)
-          if (state.trackerHistoryRange === 'yesterday') historyStart.setDate(historyStart.getDate() - 1)
-          if (state.trackerHistoryRange === 'week') historyStart.setDate(historyStart.getDate() - 6)
+          if (state.trackerPanelTab === 1 && state.trackerHistoryRange === 'yesterday') historyStart.setDate(historyStart.getDate() - 1)
+          if (state.trackerPanelTab === 1 && state.trackerHistoryRange === 'week') historyStart.setDate(historyStart.getDate() - 6)
           const historyEnd = new Date(state.now ?? Date.now())
-          if (state.trackerHistoryRange === 'yesterday') {
+          if (state.trackerPanelTab === 1 && state.trackerHistoryRange === 'yesterday') {
             historyEnd.setTime(historyStart.getTime())
             historyEnd.setHours(23, 59, 59, 999)
           }
@@ -3153,20 +3177,14 @@ function App() {
             state.zone?.center,
             state.tab === 2 ? Number(state.zone?.r) || 100 : Number(state.zone?.r) || 150,
             false,
-            state.tab === 2 &&
-              state.trackerRole !== 'transmitter' &&
-              state.trackerPanelTab === 1
-              ? trackerTrailHistory
-              : [],
+            state.tab === 2 && state.trackerRole !== 'transmitter' ? trackerTrailHistory : [],
             state.trackerNavigationPosition,
             state.trackerNavigationRoute,
             state.trackerNavigationFallback,
             state.trackerNavigationActive && state.tab === 2,
             state.tab === 0,
             trackerFallbackPoint,
-            state.tab === 2 &&
-              state.trackerRole !== 'transmitter' &&
-              state.trackerPanelTab === 1,
+            state.tab === 2 && state.trackerRole !== 'transmitter',
             state.tab === 2 &&
               state.trackerRole !== 'transmitter' &&
               state.trackerZoneSettingsOpen,
@@ -3182,6 +3200,7 @@ function App() {
               validNavigationPoint(state.zone?.center) &&
               distanceMeters(state.zone.center, state.trackedPosition) > Number(state.zone.r || 100)
             )),
+            state.trackerPanelTab === 1,
           )
         } else {
           removeTrackerMap()
