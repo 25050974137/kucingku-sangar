@@ -104,7 +104,7 @@ begin
   select locations.latitude, locations.longitude, locations.created_at
   into last_point
   from public.cat_locations as locations
-  where locations.cat_id = p_cat_id
+  where locations.cat_id = p_cat_id::text
     and locations.user_id = p_user_id
   order by locations.created_at desc
   limit 1;
@@ -124,11 +124,11 @@ begin
 
   if save_history then
     insert into public.cat_locations (
-      id, user_id, cat_id, latitude, longitude, accuracy, battery_percent,
+      id, user_id, cat_id, latitude, longitude, accuracy, battery_level,
       altitude, speed, heading, created_at
     )
     values (
-      current_id, p_user_id, p_cat_id, p_latitude, p_longitude, p_accuracy,
+      current_id, p_user_id, p_cat_id::text, p_latitude, p_longitude, p_accuracy,
       p_battery_percent, p_altitude, p_speed, p_heading, v_now
     );
   end if;
