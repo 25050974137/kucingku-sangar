@@ -842,6 +842,8 @@ function emptyLegacyData(state) {
   state.trackerSheetMinimized = false
   state.trackerHistoryRange = 'today'
   state.trackerPairingCode = ''
+  state.trackerPairingInput = ''
+  state.trackerPairingSecondaryInput = ''
   state.trackerPairingCatId = null
   state.trackerPairingCatName = ''
   state.trackerPairingStatus = null
@@ -2436,10 +2438,17 @@ function App() {
         if (state.trackerRole === 'monitor') window.startTrackerNavigation()
       }
       window.connectTrackerPairingFromSecondary = () => {
-        const secondary = document.querySelector('#tracker-pairing-input-secondary')
-        const primary = document.querySelector('#tracker-pairing-input')
-        if (secondary && primary) primary.value = secondary.value
+        state.trackerPairingInput = state.trackerPairingSecondaryInput || ''
         return window.connectTrackerPairing()
+      }
+      window.setTrackerPairingInput = (target, input) => {
+        const value = String(input.value ?? '').replace(/\D/g, '').slice(0, 6)
+        input.value = value
+        if (target === 'secondary') {
+          state.trackerPairingSecondaryInput = value
+        } else {
+          state.trackerPairingInput = value
+        }
       }
       window.sendTrackerDeviceCommand = async (command) => {
         const cat = getSelectedTrackerCat()
@@ -2534,7 +2543,7 @@ function App() {
         }
       }
       window.connectTrackerPairing = async () => {
-        const code = document.querySelector('#tracker-pairing-input')?.value?.trim()
+        const code = state.trackerPairingInput?.trim()
         if (!/^\d{6}$/.test(code || '')) {
           window.toast('Masukkan kode pairing yang terdiri dari 6 angka.')
           return
@@ -2548,6 +2557,8 @@ function App() {
         try {
           const pairing = await claimTrackerPairing(activeUser.id, code)
           state.trackerPairingCode = code
+          state.trackerPairingInput = ''
+          state.trackerPairingSecondaryInput = ''
           state.trackerPairingCatId = pairing.cat_id
           state.trackerPairingCatName = pairing.cat_name
           window.localStorage.setItem('kk-tracker-pairing', JSON.stringify({
@@ -2935,8 +2946,8 @@ function App() {
               <button type="button" class="btn o" onclick="disconnectTrackerPairing()">Putuskan Perangkat</button>
             </article></div>`
             : `<div class="tracker-panel-content tracker-pairing-layout">
-                <article class="tracker-setting-card"><b>HP 1 • Pemantau</b><p>Masukkan kode dari HP 2 untuk menerima lokasi. Masuk dengan akun pemilik kucing.</p><label for="tracker-pairing-input">Kode Pairing 6-Digit</label><input id="tracker-pairing-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000"><button type="button" class="btn tracker-device-action" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairing()">Hubungkan Perangkat</button>${state.trackerPairingCode && !state.trackerPairingCatId ? `<p>Kode terbaru: <b>${escapeHtml(state.trackerPairingCode)}</b>${pairingExpiry ? ` · berlaku sampai ${pairingExpiry}` : ''}</p>` : ''}<button type="button" class="btn o" ${state.trackerPairingBusy || !cat ? 'disabled' : ''} onclick="createTrackerPairing()">Buat Kode Pairing untuk HP 2</button></article>
-                <article class="tracker-setting-card"><b>HP 2 • Kalung</b><p>Pakai kode enam digit dari HP pemantau. Izin GPS harus aktif agar lokasi terkirim.</p><label for="tracker-pairing-input-secondary">Kode Pairing 6-Digit</label><input id="tracker-pairing-input-secondary" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="Masukkan kode"><button type="button" class="btn o" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairingFromSecondary()">Hubungkan HP Ini</button></article>
+                <article class="tracker-setting-card"><b>HP 1 • Pemantau</b><p>Masukkan kode dari HP 2 untuk menerima lokasi. Masuk dengan akun pemilik kucing.</p><label for="tracker-pairing-input">Kode Pairing 6-Digit</label><input id="tracker-pairing-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" value="${escapeHtml(state.trackerPairingInput || '')}" oninput="setTrackerPairingInput('primary',this)"><button type="button" class="btn tracker-device-action" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairing()">Hubungkan Perangkat</button>${state.trackerPairingCode && !state.trackerPairingCatId ? `<p>Kode terbaru: <b>${escapeHtml(state.trackerPairingCode)}</b>${pairingExpiry ? ` · berlaku sampai ${pairingExpiry}` : ''}</p>` : ''}<button type="button" class="btn o" ${state.trackerPairingBusy || !cat ? 'disabled' : ''} onclick="createTrackerPairing()">Buat Kode Pairing untuk HP 2</button></article>
+                <article class="tracker-setting-card"><b>HP 2 • Kalung</b><p>Pakai kode enam digit dari HP pemantau. Izin GPS harus aktif agar lokasi terkirim.</p><label for="tracker-pairing-input-secondary">Kode Pairing 6-Digit</label><input id="tracker-pairing-input-secondary" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="Masukkan kode" value="${escapeHtml(state.trackerPairingSecondaryInput || '')}" oninput="setTrackerPairingInput('secondary',this)"><button type="button" class="btn o" ${state.trackerPairingBusy ? 'disabled' : ''} onclick="connectTrackerPairingFromSecondary()">Hubungkan HP Ini</button></article>
               </div>`
         const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]
         const tabContent = tabsContent[Number(state.trackerPanelTab) || 0]
@@ -3301,6 +3312,21 @@ function App() {
         const previousTrackerMap = document.querySelector('#tracker-live-map')
         const previousTrackerPanel = document.querySelector('#tracker-panel')
         const trackerPanelScrollTop = previousTrackerPanel?.scrollTop ?? 0
+        const focusedTrackerInputId = [
+          'tracker-pairing-input',
+          'tracker-pairing-input-secondary',
+        ].includes(document.activeElement?.id)
+          ? document.activeElement.id
+          : ''
+        const focusedTrackerInput = focusedTrackerInputId
+          ? document.activeElement
+          : null
+        const trackerInputSelection = focusedTrackerInput
+          ? {
+              start: focusedTrackerInput.selectionStart,
+              end: focusedTrackerInput.selectionEnd,
+            }
+          : null
         const previousClinicTabRoot = document.querySelector('#clinic-map-tab-root')
         const previousTrackerDetails = document.querySelector('.tracker-details')
         const trackerDetailsOpen = previousTrackerDetails?.open ?? false
@@ -3315,6 +3341,22 @@ function App() {
         const renderedTrackerDetails = document.querySelector('.tracker-details')
         if (previousTrackerPanel && renderedTrackerPanel) {
           renderedTrackerPanel.scrollTop = trackerPanelScrollTop
+        }
+        if (focusedTrackerInputId) {
+          const restoredInput = document.getElementById(focusedTrackerInputId)
+          if (restoredInput) {
+            restoredInput.focus({ preventScroll: true })
+            if (
+              trackerInputSelection &&
+              trackerInputSelection.start !== null &&
+              trackerInputSelection.end !== null
+            ) {
+              restoredInput.setSelectionRange(
+                trackerInputSelection.start,
+                trackerInputSelection.end,
+              )
+            }
+          }
         }
         if (renderedTrackerDetails && trackerDetailsOpen) renderedTrackerDetails.open = true
         if (previousTrackerMap && renderedTrackerMap && previousTrackerMap !== renderedTrackerMap) {
