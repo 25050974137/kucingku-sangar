@@ -1140,10 +1140,7 @@ function App() {
         const lastUpdateAt = lastPoint ? Date.parse(lastPoint.created_at) : trackerStartedAt
         if (trackerStartedAt && Date.now() - lastUpdateAt > 30000) {
           if (state.trackedPosition) {
-            state.trackedPosition = null
-            state.lastLocationTimestamp = null
-            state.trackerStatus = 'Menunggu Sinyal'
-            state.trackerAddress = ''
+            clearTrackerCurrentLocation()
             window.R()
           }
           if (!state.trackerConditionStates?.[signalKey]) {
@@ -1500,6 +1497,14 @@ function App() {
         speed: row.speed == null ? null : Number(row.speed),
         heading: row.heading == null ? null : Number(row.heading),
       })
+      const clearTrackerCurrentLocation = (status = 'Menunggu Sinyal') => {
+        state.trackedPosition = null
+        state.lastLocationTimestamp = null
+        state.trackerAddress = ''
+        state.trackedHistory = []
+        state.trackerStatus = status
+        stopTrackerNavigation(false)
+      }
       const acceptTrackerLocation = (row, catId) => {
         if (
           !row?.id ||
@@ -1510,10 +1515,7 @@ function App() {
         const point = normalizeTrackerLocation(row)
         const rowTimestamp = Date.parse(point.created_at)
         if (Date.now() - rowTimestamp > TRACKER_LOCATION_FRESHNESS_MS) {
-          state.trackedPosition = null
-          state.lastLocationTimestamp = null
-          state.trackerStatus = 'Menunggu Sinyal'
-          state.trackerAddress = ''
+          clearTrackerCurrentLocation()
           window.R()
           return
         }
@@ -1725,7 +1727,21 @@ function App() {
           trackerHistoryKey = ''
         }
         if (trackerMonitorInterval === undefined) {
-          trackerMonitorInterval = window.setInterval(evaluateTrackerSignal, 5000)
+          trackerMonitorInterval = window.setInterval(() => {
+            evaluateTrackerSignal()
+            if (state.trackerRole !== 'transmitter') {
+              void getTrackerPairingStatus(activeUser.id, catId)
+                .then((pairingStatus) => {
+                  if (trackerMonitorKey !== key) return
+                  state.trackerPairingStatus = pairingStatus
+                  if (pairingStatus && !pairingStatus.is_connected) {
+                    clearTrackerCurrentLocation()
+                    window.R()
+                  }
+                })
+                .catch(() => {})
+            }
+          }, 5000)
         }
         if (trackerNowInterval === undefined) {
           trackerNowInterval = window.setInterval(() => {
@@ -1778,10 +1794,7 @@ function App() {
                   void refreshTrackerAddress(latest)
                   state.trackerStatus = 'Online · Live GPS · Baru saja'
                 } else {
-                  state.trackedPosition = null
-                  state.lastLocationTimestamp = null
-                  state.trackerAddress = ''
-                  state.trackerStatus = 'Menunggu Sinyal'
+                  clearTrackerCurrentLocation()
                 }
               } else {
                 state.trackerStatus = 'Menunggu Sinyal'
@@ -2542,6 +2555,13 @@ function App() {
         if (!activeUser || !cat?.trackingId) return
         try {
           state.trackerPairingStatus = await getTrackerPairingStatus(activeUser.id, cat.trackingId)
+          if (
+            state.trackerRole !== 'transmitter' &&
+            state.trackerPairingStatus &&
+            !state.trackerPairingStatus.is_connected
+          ) {
+            clearTrackerCurrentLocation()
+          }
           window.R()
         } catch (error) {
           showError(error)
@@ -2618,6 +2638,7 @@ function App() {
           await disconnectTrackerPairing(activeUser.id, cat.trackingId)
           state.trackerPairingCode = ''
           state.trackerPairingStatus = null
+          clearTrackerCurrentLocation()
           window.toast('Perangkat berhasil diputus.')
           window.R()
         } catch (error) {
@@ -3421,7 +3442,7 @@ function App() {
               : DEFAULT_TRACKER_LOCATION
           const trackerPoint =
             state.tab === 2
-              ? state.trackedPosition || trackerFallbackPoint
+              ? state.trackedPosition
               : state.trackedPosition
           const historyStart = new Date(state.now ?? Date.now())
           historyStart.setHours(0, 0, 0, 0)
