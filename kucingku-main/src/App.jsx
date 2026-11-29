@@ -1502,10 +1502,19 @@ function App() {
         state.lastLocationTimestamp = null
         state.trackerAddress = ''
         state.trackedHistory = []
+        state.trackerReportHistory = []
         state.trackerStatus = status
         stopTrackerNavigation(false)
       }
       const acceptTrackerLocation = (row, catId) => {
+        if (
+          state.trackerRole !== 'transmitter' &&
+          state.trackerPairingStatus &&
+          state.trackerPairingStatus.is_connected === false
+        ) {
+          clearTrackerCurrentLocation()
+          return
+        }
         if (
           !row?.id ||
           row.cat_id !== catId ||
@@ -3453,12 +3462,17 @@ function App() {
             historyEnd.setTime(historyStart.getTime())
             historyEnd.setHours(23, 59, 59, 999)
           }
-          const trackerTrailHistory = (state.trackerReportHistory ?? state.trackedHistory ?? [])
-            .filter((point) => {
+          const trackerTrailHistory = (
+            state.trackedPosition &&
+            state.trackerPairingStatus?.is_connected !== false
+              ? (state.trackerReportHistory ?? state.trackedHistory ?? [])
+              : []
+          ).filter((point) => {
               const timestamp = Date.parse(point.created_at)
               return Number.isFinite(timestamp) &&
                 timestamp >= historyStart.getTime() &&
-                timestamp <= historyEnd.getTime()
+                timestamp <= historyEnd.getTime() &&
+                Date.now() - timestamp < TRACKER_LOCATION_FRESHNESS_MS
             })
           syncTrackerMap(
             trackerPoint,
