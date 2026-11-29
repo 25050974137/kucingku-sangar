@@ -2408,6 +2408,7 @@ function App() {
             code,
             catId: pairing.cat_id,
             catName: pairing.cat_name,
+            userId: activeUser.id,
           }))
           state.trackerPairingStatus = { is_connected: true, last_sync_at: null }
           window.toast(`Perangkat terhubung ke ${pairing.cat_name}.`)
@@ -3360,9 +3361,11 @@ function App() {
         legacyState.trackerHistoryRange = 'today'
         try {
           const savedPairing = JSON.parse(window.localStorage.getItem('kk-tracker-pairing') || 'null')
-          legacyState.trackerPairingCode = /^\d{6}$/.test(savedPairing?.code) ? savedPairing.code : ''
-          legacyState.trackerPairingCatId = savedPairing?.catId || null
-          legacyState.trackerPairingCatName = savedPairing?.catName || ''
+          const belongsToUser = savedPairing?.userId === user.id
+          legacyState.trackerPairingCode =
+            belongsToUser && /^\d{6}$/.test(savedPairing?.code) ? savedPairing.code : ''
+          legacyState.trackerPairingCatId = belongsToUser ? savedPairing?.catId || null : null
+          legacyState.trackerPairingCatName = belongsToUser ? savedPairing?.catName || '' : ''
         } catch (error) {
           console.warn('Data pairing lokal tidak dapat dibaca.', error)
         }
