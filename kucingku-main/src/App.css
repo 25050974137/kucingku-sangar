@@ -133,20 +133,6 @@
   background: #ef4444;
 }
 
-.tracker-user-tooltip {
-  border: 0;
-  border-radius: 999px;
-  background: #1d4ed8;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
-}
-
-.tracker-user-tooltip::before {
-  border-top-color: #1d4ed8;
-}
-
 .tracker-page {
   min-width: 0;
   padding-bottom: 0;
@@ -6373,41 +6359,6 @@ body.native-app #ph {
   background: #cbd5e1;
 }
 
-#prototype-root .tracker-sheet-cat-select {
-  display: flex;
-  gap: 8px;
-  margin: 0 16px 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-#prototype-root .tracker-sheet-cat-select::-webkit-scrollbar {
-  display: none;
-}
-
-#prototype-root .tracker-sheet-cat-select .tracker-cat-pill {
-  min-height: 38px;
-  flex: 0 0 auto;
-  border-color: #e2e8f0;
-  border-radius: 999px;
-  padding: 3px 10px 3px 4px;
-}
-
-#prototype-root .tracker-sheet-cat-select .tracker-cat-pill.is-active {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  box-shadow: none;
-}
-
-#prototype-root .tracker-sheet-cat-select .tracker-cat-avatar {
-  width: 30px;
-  height: 30px;
-}
-
-#prototype-root .tracker-sheet-cat-select .tracker-cat-copy small {
-  display: none;
-}
-
 #prototype-root .tracker-tabs {
   gap: 2px;
   margin: 0 16px 14px;
@@ -6461,6 +6412,153 @@ body.native-app #ph {
   #prototype-root .tracker-critical-banner {
     right: 60px;
     padding: 9px;
+  }
+}
+
+#prototype-root .tracker-map-wrap .leaflet-tile-pane {
+  filter: saturate(0.75) brightness(1.04) contrast(0.95);
+}
+
+#prototype-root .tracker-status-pill,
+#prototype-root .tracker-critical-banner {
+  z-index: 1000;
+}
+
+#prototype-root .tracker-map-controls {
+  top: 68px;
+  right: 14px;
+  z-index: 1000;
+}
+
+#prototype-root .tracker-metric-top {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#prototype-root .tracker-metric-top > span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#prototype-root .tracker-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+#prototype-root .tracker-icon-blue {
+  color: #2563eb;
+}
+
+#prototype-root .tracker-icon-slate {
+  color: #334155;
+}
+
+#prototype-root .tracker-icon-green {
+  color: #16a34a;
+}
+
+#prototype-root .tracker-icon-red {
+  color: #dc2626;
+}
+
+#prototype-root .tracker-icon-amber {
+  color: #d97706;
+}
+
+#prototype-root .tracker-normal-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#prototype-root .tracker-emergency-button {
+  gap: 8px;
+}
+
+#prototype-root .tracker-device-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+#prototype-root .tracker-critical-banner b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#prototype-root .tracker-history-recording {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 8px 10px;
+}
+
+#prototype-root .tracker-history-recording > span {
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+#prototype-root .tracker-history-recording button {
+  display: flex;
+  min-height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #fff;
+  padding: 5px 9px;
+  color: #2563eb;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+#prototype-root .tracker-history-recording .tracker-icon {
+  width: 15px;
+  height: 15px;
+  flex-basis: 15px;
+}
+
+#prototype-root .tracker-cat-switcher {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px 8px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+#prototype-root .tracker-cat-switcher select {
+  max-width: 62%;
+  min-height: 32px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #fff;
+  padding: 4px 8px;
+  color: #1e293b;
+  font: inherit;
+  font-weight: 650;
+}
+
+@media (max-width: 380px) {
+  #prototype-root .tracker-history-recording {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 

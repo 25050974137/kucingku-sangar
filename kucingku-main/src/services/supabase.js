@@ -218,26 +218,25 @@ export async function loadAppData(userId) {
 
 const catLocationColumns =
   'id,user_id,cat_id,latitude,longitude,accuracy,battery_percent,altitude,speed,heading,created_at'
+const catLiveLocationColumns = `${catLocationColumns},history_saved`
 
-export async function insertCatLocation(userId, catId, point) {
+export async function insertCatLocation(userId, catId, point, forceHistory = false) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum mengirim lokasi.')
-  return resultOrThrow(
-    client()
-      .from('cat_locations')
-      .insert({
-        user_id: userId,
-        cat_id: catId,
-        latitude: point.latitude,
-        longitude: point.longitude,
-        accuracy: point.accuracy,
-        battery_percent: point.batteryPercent,
-        altitude: point.altitude,
-        speed: point.speed,
-        heading: point.heading,
-      })
-      .select(catLocationColumns)
-      .single(),
+  const rows = await resultOrThrow(
+    client().rpc('upsert_owned_cat_live_location', {
+      p_cat_id: catId,
+      p_latitude: point.latitude,
+      p_longitude: point.longitude,
+      p_accuracy: point.accuracy,
+      p_battery_percent: point.batteryPercent,
+      p_altitude: point.altitude,
+      p_speed: point.speed,
+      p_heading: point.heading,
+      p_force_history: forceHistory,
+    }),
   )
+  if (!rows[0]) throw new Error('Lokasi terkini gagal disimpan.')
+  return rows[0]
 }
 
 export async function createTrackerPairing(userId, catId) {
@@ -287,7 +286,7 @@ export async function consumeTrackerDeviceCommands(pairingCode) {
   return rows.map(({ command }) => command)
 }
 
-export async function insertPairedCatLocation(pairingCode, point) {
+export async function insertPairedCatLocation(pairingCode, point, forceHistory = false) {
   const rows = await resultOrThrow(
     client().rpc('insert_paired_cat_location', {
       p_pairing_code: pairingCode,
@@ -298,8 +297,10 @@ export async function insertPairedCatLocation(pairingCode, point) {
       p_battery_percent: point.batteryPercent,
       p_speed: point.speed,
       p_heading: point.heading,
+      p_force_history: forceHistory,
     }),
   )
+  if (!rows[0]) throw new Error('Lokasi terkini perangkat gagal disimpan.')
   return rows[0]
 }
 
@@ -307,10 +308,9 @@ export async function loadLatestCatLocation(userId, catId) {
   if (profileUserId !== userId) throw new Error('Sesi Supabase berubah. Muat ulang data sebelum membaca riwayat.')
   const rows = await resultOrThrow(
     client()
-      .from('cat_locations')
-      .select(catLocationColumns)
+      .from('cat_live_locations')
+      .select(catLiveLocationColumns)
       .eq('cat_id', catId)
-      .order('created_at', { ascending: false })
       .limit(1),
   )
   return rows[0] ?? null
@@ -335,9 +335,9 @@ export async function subscribeToCatLocations(catId, onInsert, onStatus) {
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
-        table: 'cat_locations',
+        table: 'cat_live_locations',
         filter: `cat_id=eq.${catId}`,
       },
       (payload) => onInsert(payload.new),
