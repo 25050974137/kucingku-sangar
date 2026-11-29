@@ -116,6 +116,7 @@ function escapeHtml(value) {
 let trackerMap
 let trackerTileFallbackUsed = false
 let trackerMapElement
+let trackerMapResizeObserver
 let trackerMapMiniMode = false
 let trackerMapFallbackCenter
 let trackerMarker
@@ -153,6 +154,8 @@ function addMapOverlayButton(map, className, label, content, onClick) {
 }
 
 function removeTrackerMap() {
+  trackerMapResizeObserver?.disconnect()
+  trackerMapResizeObserver = undefined
   trackerMap?.remove()
   trackerTileFallbackUsed = false
   trackerCenterButton?.remove()
@@ -659,15 +662,23 @@ function syncTrackerMap(
     homeZoneConfigured,
   )
   const mapInstance = trackerMap
+  const invalidateMapSize = () => {
+    if (trackerMap !== mapInstance || !element.isConnected) return
+    mapInstance.invalidateSize({ pan: false })
+  }
+  if (typeof ResizeObserver === 'function') {
+    trackerMapResizeObserver = new ResizeObserver(invalidateMapSize)
+    trackerMapResizeObserver.observe(element)
+    if (element.parentElement) trackerMapResizeObserver.observe(element.parentElement)
+  }
   window.requestAnimationFrame(() => {
     if (trackerMap !== mapInstance) return
     mapInstance.invalidateSize({ pan: false })
     if (centerOnPoint) mapInstance.setView(coordinates, 16, { animate: false })
   })
-  window.setTimeout(() => {
-    if (trackerMap !== mapInstance || !element.isConnected) return
-    mapInstance.invalidateSize({ pan: false })
-  }, 150)
+  for (const delay of [0, 100, 400]) {
+    window.setTimeout(invalidateMapSize, delay)
+  }
 }
 
 function installLegacyApp(root) {
