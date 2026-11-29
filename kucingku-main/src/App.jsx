@@ -262,7 +262,12 @@ function syncTrackerNavigationLayers(
         weight: 2.5,
         fillColor: '#2563eb',
         fillOpacity: 1,
-      }).addTo(trackerMap)
+      }).addTo(trackerMap).bindTooltip('HP Pemantau', {
+        permanent: true,
+        direction: 'top',
+        offset: [0, -8],
+        className: 'tracker-user-tooltip',
+      })
     }
     if (trackerCameraMode === 'user' && userMarkerMoved) {
       trackerMap.flyTo(
@@ -3033,7 +3038,10 @@ function App() {
               </div>`
         const tabsContent = [ringkasan, riwayat, keamanan, deviceTab]
         const tabContent = tabsContent[Number(state.trackerPanelTab) || 0]
-        const distancePill = `<div class="tracker-distance-pill">${distance === null ? 'Jarak Anda —' : `${formatDistance(distance)} dari Anda`}</div>`
+        const distancePill = `<div class="tracker-distance-pill" aria-label="Jarak lokasi">
+          <span><b>${distance === null ? '—' : formatDistance(distance)}</b> dari HP Pemantau</span>
+          <span><b>${zoneDistance === null ? '—' : formatDistance(zoneDistance)}</b> dari Rumah</span>
+        </div>`
         const transmitterCoordinates = validNavigationPoint(trackerTransmitterPoint)
           ? `${trackerTransmitterPoint.latitude.toFixed(5)}, ${trackerTransmitterPoint.longitude.toFixed(5)}`
           : ''
