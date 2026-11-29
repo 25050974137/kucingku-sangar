@@ -664,6 +664,10 @@ function syncTrackerMap(
     mapInstance.invalidateSize({ pan: false })
     if (centerOnPoint) mapInstance.setView(coordinates, 16, { animate: false })
   })
+  window.setTimeout(() => {
+    if (trackerMap !== mapInstance || !element.isConnected) return
+    mapInstance.invalidateSize({ pan: false })
+  }, 150)
 }
 
 function installLegacyApp(root) {
