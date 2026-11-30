@@ -267,6 +267,29 @@ function installSwipeTabNavigation(root) {
     return destinationTab
   }
 
+  const setNavBubble = (item, x = item?.offsetLeft, scale = 1) => {
+    if (!nav || !item || x === undefined) return
+    nav.style.setProperty('--nav-bubble-x', `${x}px`)
+    nav.style.setProperty('--nav-bubble-y', `${item.offsetTop}px`)
+    nav.style.setProperty('--nav-bubble-width', `${item.offsetWidth}px`)
+    nav.style.setProperty('--nav-bubble-height', `${item.offsetHeight}px`)
+    nav.style.setProperty('--nav-bubble-scale', String(scale))
+  }
+
+  const readNavBubble = (item) => {
+    const read = (name, fallback) => {
+      const value = Number.parseFloat(nav?.style.getPropertyValue(name) ?? '')
+      return Number.isFinite(value) ? value : fallback
+    }
+    return {
+      x: read('--nav-bubble-x', item.offsetLeft),
+      y: read('--nav-bubble-y', item.offsetTop),
+      width: read('--nav-bubble-width', item.offsetWidth),
+      height: read('--nav-bubble-height', item.offsetHeight),
+      scale: read('--nav-bubble-scale', 1),
+    }
+  }
+
   const startSwipe = (target, x, y, surface) => {
     if (!(target instanceof Element)) {
       touchStart = undefined
@@ -308,7 +331,8 @@ function installSwipeTabNavigation(root) {
     const nextTab = currentTab + direction
     if (!Number.isInteger(currentTab) || nextTab < 0 || nextTab >= tabCount) return false
 
-    const draggedRect = suppressClickAfter ? nav?.querySelector('.on')?.getBoundingClientRect() : null
+    const currentItem = nav?.querySelector('.on')
+    const draggedBubble = suppressClickAfter && currentItem ? readNavBubble(currentItem) : null
     if (suppressClickAfter) suppressClick = { until: Date.now() + 400, x, y }
     state.tab = nextTab
     window.R()
@@ -316,52 +340,33 @@ function installSwipeTabNavigation(root) {
     scroll.scrollTop = 0
     const activeItem = nav?.querySelector('.on')
     if (activeItem) {
-      if (draggedRect && nav) {
-        const targetRect = activeItem.getBoundingClientRect()
-        const shift =
-          draggedRect.left +
-          draggedRect.width / 2 -
-          targetRect.left -
-          targetRect.width / 2
-        const scale = draggedRect.width / targetRect.width
-        if (Math.abs(shift) > 1 || Math.abs(scale - 1) > 0.01) {
-          nav.classList.add('tab-nav-settling')
-          activeItem.style.setProperty('--nav-drag-shift', `${shift}px`)
-          activeItem.style.setProperty('--nav-drag-scale', `${scale} 1`)
-          window.requestAnimationFrame(() => {
-            window.requestAnimationFrame(() => {
-              activeItem.style.removeProperty('--nav-drag-shift')
-              activeItem.style.removeProperty('--nav-drag-scale')
-            })
-          })
-          window.setTimeout(() => nav.classList.remove('tab-nav-settling'), 460)
-        }
+      if (draggedBubble && nav) {
+        nav.style.setProperty('--nav-bubble-x', `${draggedBubble.x}px`)
+        nav.style.setProperty('--nav-bubble-y', `${draggedBubble.y}px`)
+        nav.style.setProperty('--nav-bubble-width', `${draggedBubble.width}px`)
+        nav.style.setProperty('--nav-bubble-height', `${draggedBubble.height}px`)
+        nav.style.setProperty('--nav-bubble-scale', String(draggedBubble.scale))
+        nav.classList.add('tab-nav-settling')
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => setNavBubble(activeItem))
+        })
+        window.setTimeout(() => nav.classList.remove('tab-nav-settling'), 460)
+      } else {
+        setNavBubble(activeItem)
       }
-      activeItem.classList.add('pop')
-      window.setTimeout(() => activeItem.classList.remove('pop'), 700)
     }
     return true
   }
 
   const clearNavDrag = (settle = false) => {
     nav?.classList.remove('tab-nav-dragging')
-    nav?.classList.toggle('tab-nav-settling', settle)
-    nav?.querySelectorAll('.nav-swipe-preview').forEach((item) => {
-      item.classList.remove('nav-swipe-preview')
-    })
-    if (nav) [...nav.children].forEach((item) => {
-      item.style.removeProperty('--nav-drag-shift')
-      item.style.removeProperty('--nav-drag-scale')
-      item.style.removeProperty('--nav-drag-progress')
-      item.style.removeProperty('--nav-preview-alpha')
-      item.style.removeProperty('--nav-preview-scale')
-      item.style.removeProperty('--nav-preview-y')
-      item.style.removeProperty('transform-origin')
-    })
     if (!settle) {
       nav?.classList.remove('tab-nav-settling')
       return
     }
+    nav?.classList.add('tab-nav-settling')
+    const activeItem = nav?.children[Number(window.__kkState?.tab)]
+    window.requestAnimationFrame(() => setNavBubble(activeItem))
     window.setTimeout(() => {
       nav?.classList.remove('tab-nav-settling')
     }, 460)
@@ -395,23 +400,10 @@ function installSwipeTabNavigation(root) {
       firstCenter - currentCenter,
       Math.min(lastCenter - currentCenter, deltaX),
     )
-    const targetItem = nav.children[getSwipeDestination(deltaX)]
 
     nav.classList.add('tab-nav-dragging')
     nav.classList.remove('tab-nav-settling')
-    nav.querySelectorAll('.nav-swipe-preview').forEach((item) => {
-      item.classList.remove('nav-swipe-preview')
-    })
-    currentItem.style.setProperty('--nav-drag-shift', `${shift}px`)
-    currentItem.style.setProperty('--nav-drag-scale', `${1 + progress * 0.16} 1`)
-    currentItem.style.setProperty('--nav-drag-progress', String(progress))
-    currentItem.style.transformOrigin = 'center center'
-    if (targetItem && targetItem !== currentItem) {
-      targetItem.classList.add('nav-swipe-preview')
-      targetItem.style.setProperty('--nav-preview-alpha', String(progress * 0.22))
-      targetItem.style.setProperty('--nav-preview-scale', String(1 + progress * 0.05))
-      targetItem.style.setProperty('--nav-preview-y', `${-3 * progress}px`)
-    }
+    setNavBubble(currentItem, currentItem.offsetLeft + shift, 1 + progress * 0.16)
   }
 
   const finishSwipe = (x, y) => {
@@ -508,19 +500,23 @@ function installSwipeTabNavigation(root) {
   }
 
   const handleNavClick = (event) => {
-    if (!suppressClick) return
-    if (Date.now() > suppressClick.until) {
-      suppressClick = undefined
-      return
+    if (suppressClick) {
+      if (Date.now() > suppressClick.until) {
+        suppressClick = undefined
+      } else if (
+        event.detail !== 0 &&
+        Math.abs(event.clientX - suppressClick.x) <= 32 &&
+        Math.abs(event.clientY - suppressClick.y) <= 32
+      ) {
+        suppressClick = undefined
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        return
+      }
     }
-    if (
-      event.detail === 0 ||
-      Math.abs(event.clientX - suppressClick.x) > 32 ||
-      Math.abs(event.clientY - suppressClick.y) > 32
-    ) return
-    suppressClick = undefined
-    event.preventDefault()
-    event.stopImmediatePropagation()
+    if (event.target instanceof Element && event.target.closest('#nv > div')) {
+      window.requestAnimationFrame(() => setNavBubble(nav?.querySelector('.on')))
+    }
   }
 
   const handleTouchCancel = () => {
@@ -537,6 +533,7 @@ function installSwipeTabNavigation(root) {
   root.addEventListener('pointercancel', handleTouchCancel, true)
   root.addEventListener('wheel', handleWheel, { passive: false, capture: true })
   root.addEventListener('click', handleNavClick, true)
+  window.requestAnimationFrame(() => setNavBubble(nav?.querySelector('.on')))
 
   return () => {
     root.removeEventListener('touchstart', handleTouchStart, true)
