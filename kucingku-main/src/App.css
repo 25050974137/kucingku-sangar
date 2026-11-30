@@ -9283,6 +9283,7 @@ body.community-camera-open {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
+  color: var(--m);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
