@@ -233,6 +233,12 @@ function installSwipeTabNavigation(root) {
   const ignoredSwipeTargets =
     'input, select, textarea, [contenteditable="true"], [role="tablist"], .leaflet-container, [data-swipe-ignore]'
 
+  const getSwipeThreshold = () => {
+    const currentTab = Number(window.__kkState?.tab)
+    const itemWidth = nav?.children[currentTab]?.getBoundingClientRect().width ?? 80
+    return Math.max(30, Math.min(44, itemWidth * 0.45))
+  }
+
   const startSwipe = (target, x, y, surface) => {
     if (!(target instanceof Element)) {
       touchStart = undefined
@@ -332,7 +338,7 @@ function installSwipeTabNavigation(root) {
     const currentItem = nav.children[currentTab]
     const nextItem = nav.children[nextTab]
     if (!currentItem) return
-    const progress = Math.min(1, Math.abs(deltaX) / 64)
+    const progress = Math.min(1, Math.abs(deltaX) / getSwipeThreshold())
     const atEdge = !nextItem
     const shift = atEdge
       ? deltaX * 0.16
@@ -367,7 +373,10 @@ function installSwipeTabNavigation(root) {
     const start = touchStart
     const deltaX = x - start.x
     const deltaY = y - start.y
-    if (Math.abs(deltaX) < 64 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.25) {
+    if (
+      Math.abs(deltaX) < getSwipeThreshold() ||
+      Math.abs(deltaX) <= Math.abs(deltaY) * 1.05
+    ) {
       settleSwipe()
       return
     }
