@@ -292,26 +292,26 @@ function installSwipeTabNavigation(root) {
 
   const startSwipe = (target, x, y, surface) => {
     if (!(target instanceof Element)) {
-      touchStart = undefined
+      cancelSwipe()
       return
     }
     const swipeSurface = target.closest('#sc, #nv')
     if (!swipeSurface || (surface && surface !== root && surface !== swipeSurface)) {
-      touchStart = undefined
+      cancelSwipe()
       return
     }
     if (
       target.closest(ignoredSwipeTargets) ||
       target.closest('#sh.on, #ob:not(.off), #au:not(.off), #kk-social-screen:not([hidden])')
     ) {
-      touchStart = undefined
+      cancelSwipe()
       return
     }
 
     if (swipeSurface === scroll) {
       for (let element = target; element && element !== scroll; element = element.parentElement) {
         if (isHorizontalScrollContainer(element)) {
-          touchStart = undefined
+          cancelSwipe()
           return
         }
       }
@@ -377,6 +377,11 @@ function installSwipeTabNavigation(root) {
     clearNavDrag(true)
   }
 
+  const cancelSwipe = () => {
+    if (!touchStart && !nav?.classList.contains('tab-nav-dragging')) return
+    settleSwipe()
+  }
+
   const updateSwipeDrag = (x, y) => {
     if (!touchStart) return
     const deltaX = x - touchStart.x
@@ -413,6 +418,7 @@ function installSwipeTabNavigation(root) {
     }
 
     const start = touchStart
+    touchStart = undefined
     const deltaX = x - start.x
     const deltaY = y - start.y
     if (Math.abs(deltaX) < getSwipeThreshold() || Math.abs(deltaX) <= Math.abs(deltaY) * 1.05) {
@@ -428,7 +434,7 @@ function installSwipeTabNavigation(root) {
 
   const handleTouchStart = (event) => {
     if (event.touches.length !== 1) {
-      touchStart = undefined
+      cancelSwipe()
       return
     }
     startSwipe(
@@ -441,14 +447,18 @@ function installSwipeTabNavigation(root) {
 
   const handleTouchEnd = (event) => {
     if (event.changedTouches.length !== 1) {
-      touchStart = undefined
+      cancelSwipe()
       return
     }
     finishSwipe(event.changedTouches[0].clientX, event.changedTouches[0].clientY)
   }
 
   const handleTouchMove = (event) => {
-    if (!touchStart || event.touches.length !== 1) return
+    if (!touchStart) return
+    if (event.touches.length !== 1) {
+      cancelSwipe()
+      return
+    }
     const deltaX = event.touches[0].clientX - touchStart.x
     const deltaY = event.touches[0].clientY - touchStart.y
     if (Math.abs(deltaX) > 12 && Math.abs(deltaX) > Math.abs(deltaY) * 1.15) {
