@@ -4,6 +4,7 @@ import {
   distanceMeters,
   formatSimulatedAltitude,
   getTrackerSafetyStatus,
+  isSuddenGpsAltitudeDrop,
   summarizeTrackerMovement,
   trackerPointNeedsSend,
 } from './trackerMetrics.js'
@@ -112,6 +113,29 @@ test('marks a cat safe only inside the home radius and at or below 3 meters', ()
   )
   assert.equal(
     getTrackerSafetyStatus({ latitude: 0, longitude: 0, altitude: null }, zone).isSafe,
+    false,
+  )
+})
+
+test('does not interpret a simulated altitude change as a fall', () => {
+  assert.equal(
+    isSuddenGpsAltitudeDrop(
+      { altitude: 10, altitude_gps: 125 },
+      { altitude: 0.8, altitude_gps: 125 },
+      5000,
+    ),
+    false,
+  )
+  assert.equal(
+    isSuddenGpsAltitudeDrop(
+      { altitude: 2, altitude_gps: 125 },
+      { altitude: 2, altitude_gps: 122 },
+      5000,
+    ),
+    true,
+  )
+  assert.equal(
+    isSuddenGpsAltitudeDrop({ altitude_gps: null }, { altitude_gps: 100 }, 5000),
     false,
   )
 })

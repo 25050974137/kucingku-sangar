@@ -1,5 +1,7 @@
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
-const RETRYABLE_STATUSES = new Set([400, 404, 429, 500, 502, 503, 504])
+const GEMINI_MODEL = 'gemini-3.8-flash'
+const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash-lite'
+const RETRYABLE_STATUSES = new Set([429, 503])
+const RETRY_DELAYS_MS = [1000, 2000]
 const SYSTEM_INSTRUCTION = `Anda adalah Asisten KucingKu, pendamping informasi yang ramah dan praktis untuk perawatan kucing, hewan peliharaan, serta penggunaan aplikasi KucingKu.
 
 Tetap jawab hanya pertanyaan tentang kucing/hewan peliharaan, kesehatan umum, nutrisi, perilaku, perawatan, atau penggunaan aplikasi KucingKu. Jika topiknya di luar cakupan ini, tolak dengan sopan dan arahkan kembali ke topik yang sesuai.
@@ -38,11 +40,12 @@ function getContextText(context) {
 }
 
 function getApiError(status, message) {
+  const detail = typeof message === 'string' && message.trim() ? ` Detail API: ${message.trim()}` : ''
   if (status === 401 || status === 403) {
-    return new Error('Kunci Gemini tidak valid atau belum diizinkan. Periksa VITE_GEMINI_API_KEY lalu muat ulang aplikasi.')
+    return new Error(`Kunci Gemini tidak valid atau belum diizinkan. Periksa VITE_GEMINI_API_KEY lalu muat ulang aplikasi.${detail}`)
   }
-  if (status === 429) {
-    return new Error('Asisten KucingKu sedang menerima terlalu banyak permintaan. Coba lagi sebentar.')
+  if (status === 429 || status === 503) {
+    return new Error('Asisten KucingKu sedang menerima banyak pertanyaan saat ini. Silakan tunggu beberapa detik dan coba kirim ulang.')
   }
   return new Error(`Asisten KucingKu gagal menjawab (HTTP ${status})${message ? `: ${message}` : '.'}`)
 }
@@ -76,7 +79,18 @@ async function requestGeminiModel(model, apiKey, requestBody, externalSignal) {
   }
 }
 
-export async function generateGeminiText(prompt, history = [], catContext = {}) {
+async function requestGeminiWithRetries(model, apiKey, requestBody, externalSignal, onStatus) {
+  let response
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    response = await requestGeminiModel(model, apiKey, requestBody, externalSignal)
+    if (!RETRYABLE_STATUSES.has(response.status) || attempt === RETRY_DELAYS_MS.length) break
+    onStatus?.('Asisten sedang sibuk. Mencoba menghubungkan ulang…')
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+  }
+  return response
+}
+
+export async function generateGeminiText(prompt, history = [], catContext = {}, { onStatus } = {}) {
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY
   if (!apiKey) {
     console.error('Gemini text generation is unavailable: VITE_GEMINI_API_KEY is empty.')
@@ -99,14 +113,24 @@ export async function generateGeminiText(prompt, history = [], catContext = {}) 
     contents,
     generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
   }
-  let response
-  let selectedModel = ''
-  for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
-    const model = GEMINI_MODELS[index]
-    selectedModel = model
-    response = await requestGeminiModel(model, apiKey, baseRequestBody)
-    if (!RETRYABLE_STATUSES.has(response.status) || index === GEMINI_MODELS.length - 1) break
-    await new Promise((resolve) => setTimeout(resolve, 800))
+  let selectedModel = GEMINI_MODEL
+  let response = await requestGeminiWithRetries(
+    selectedModel,
+    apiKey,
+    baseRequestBody,
+    undefined,
+    onStatus,
+  )
+  if (response.status === 503) {
+    selectedModel = GEMINI_FALLBACK_MODEL
+    onStatus?.('Asisten sedang mencoba model cadangan…')
+    response = await requestGeminiWithRetries(
+      selectedModel,
+      apiKey,
+      baseRequestBody,
+      undefined,
+      onStatus,
+    )
   }
 
   let payload
@@ -171,20 +195,23 @@ export async function fetchPetDirectoryByCity(areaName, latitude, longitude, sig
       responseMimeType: 'application/json',
     },
   }
-  let response
-  let selectedModel = ''
-  for (let index = 0; index < GEMINI_MODELS.length; index += 1) {
-    selectedModel = GEMINI_MODELS[index]
-    response = await requestGeminiModel(
+  let selectedModel = GEMINI_MODEL
+  let response = await requestGeminiWithRetries(
+    selectedModel,
+    apiKey,
+    requestBody,
+    signal,
+    undefined,
+  )
+  if (response.status === 503) {
+    selectedModel = GEMINI_FALLBACK_MODEL
+    response = await requestGeminiWithRetries(
       selectedModel,
       apiKey,
       requestBody,
       signal,
+      undefined,
     )
-    if (!RETRYABLE_STATUSES.has(response.status) || index === GEMINI_MODELS.length - 1) {
-      break
-    }
-    await new Promise((resolve) => setTimeout(resolve, 800))
   }
 
   let payload

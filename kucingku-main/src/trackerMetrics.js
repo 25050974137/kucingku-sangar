@@ -25,6 +25,22 @@ export function trackerPointNeedsSend(previous, next, lastSentAt, now = Date.now
   return now - lastSentAt >= 5000
 }
 
+export function isSuddenGpsAltitudeDrop(previous, current, elapsed) {
+  const previousAltitude =
+    previous?.altitude_gps == null ? null : Number(previous.altitude_gps)
+  const currentAltitude =
+    current?.altitude_gps == null ? null : Number(current.altitude_gps)
+  return (
+    previousAltitude !== null &&
+    currentAltitude !== null &&
+    Number.isFinite(previousAltitude) &&
+    Number.isFinite(currentAltitude) &&
+    elapsed >= 0 &&
+    elapsed <= 10000 &&
+    previousAltitude - currentAltitude > 2.5
+  )
+}
+
 export function getTrackerSafetyStatus(point, zone, heightLimit = 3) {
   const hasCoordinates = (sample) => {
     const latitude = Number(sample?.latitude)
