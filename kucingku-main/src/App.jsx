@@ -220,6 +220,279 @@ function installHorizontalScrollPersistence(root) {
   }
 }
 
+function installSwipeTabNavigation(root) {
+  const scroll = root.querySelector('#sc')
+  if (!scroll) return () => {}
+  const nav = root.querySelector('#nv')
+
+  let touchStart
+  let suppressClick
+  let wheelDelta = 0
+  let wheelTimer
+  let wheelLocked = false
+  const ignoredSwipeTargets =
+    'input, select, textarea, [contenteditable="true"], [role="tablist"], .leaflet-container, [data-swipe-ignore]'
+
+  const startSwipe = (target, x, y, surface) => {
+    if (!(target instanceof Element)) {
+      touchStart = undefined
+      return
+    }
+    const swipeSurface = target.closest('#sc, #nv')
+    if (!swipeSurface || (surface && surface !== root && surface !== swipeSurface)) {
+      touchStart = undefined
+      return
+    }
+    if (
+      target.closest(ignoredSwipeTargets) ||
+      target.closest('#sh.on, #ob:not(.off), #au:not(.off), #kk-social-screen:not([hidden])')
+    ) {
+      touchStart = undefined
+      return
+    }
+
+    if (swipeSurface === scroll) {
+      for (let element = target; element && element !== scroll; element = element.parentElement) {
+        if (isHorizontalScrollContainer(element)) {
+          touchStart = undefined
+          return
+        }
+      }
+    }
+
+    touchStart = { x, y }
+  }
+
+  const changeTab = (direction, x, y, suppressClickAfter = false) => {
+    if (root.classList.contains('auth-screen')) return false
+
+    const state = window.__kkState
+    if (!state || root.querySelector('#sh.on, #ob:not(.off), #au:not(.off)')) return false
+
+    const currentTab = Number(state.tab)
+    const tabCount = nav?.children.length ?? 0
+    const nextTab = currentTab + direction
+    if (!Number.isInteger(currentTab) || nextTab < 0 || nextTab >= tabCount) return false
+
+    if (suppressClickAfter) suppressClick = { until: Date.now() + 400, x, y }
+    clearNavDrag()
+    state.tab = nextTab
+    window.R()
+    scroll.scrollTop = 0
+    const activeItem = nav?.querySelector('.on')
+    if (activeItem) {
+      activeItem.classList.add('pop')
+      window.setTimeout(() => activeItem.classList.remove('pop'), 700)
+    }
+    return true
+  }
+
+  const clearNavDrag = (settle = false) => {
+    nav?.classList.remove('tab-nav-dragging')
+    nav?.classList.toggle('tab-nav-settling', settle)
+    nav?.querySelectorAll('.nav-swipe-preview').forEach((item) => {
+      item.classList.remove('nav-swipe-preview')
+    })
+    if (nav) [...nav.children].forEach((item) => {
+      item.style.removeProperty('--nav-drag-shift')
+      item.style.removeProperty('--nav-drag-scale')
+      item.style.removeProperty('--nav-drag-progress')
+      item.style.removeProperty('--nav-preview-alpha')
+      item.style.removeProperty('--nav-preview-scale')
+      item.style.removeProperty('--nav-preview-y')
+      item.style.removeProperty('transform-origin')
+    })
+    if (!settle) {
+      nav?.classList.remove('tab-nav-settling')
+      return
+    }
+    window.setTimeout(() => {
+      nav?.classList.remove('tab-nav-settling')
+    }, 260)
+  }
+
+  const settleSwipe = () => {
+    touchStart = undefined
+    clearNavDrag(true)
+  }
+
+  const updateSwipeDrag = (x, y) => {
+    if (!touchStart) return
+    const deltaX = x - touchStart.x
+    const deltaY = y - touchStart.y
+    if (Math.abs(deltaX) < 8 || Math.abs(deltaX) <= Math.abs(deltaY)) return
+
+    const state = window.__kkState
+    const tabCount = nav?.children.length ?? 0
+    const currentTab = Number(state?.tab)
+    if (!nav || !Number.isInteger(currentTab) || !tabCount) return
+
+    const direction = deltaX < 0 ? 1 : -1
+    const nextTab = currentTab + direction
+    const currentItem = nav.children[currentTab]
+    const nextItem = nav.children[nextTab]
+    if (!currentItem) return
+    const progress = Math.min(1, Math.abs(deltaX) / 64)
+    const atEdge = !nextItem
+    const shift = atEdge
+      ? deltaX * 0.16
+      : (nextItem.offsetLeft + nextItem.offsetWidth / 2 -
+          currentItem.offsetLeft -
+          currentItem.offsetWidth / 2) *
+        progress
+
+    nav.classList.add('tab-nav-dragging')
+    nav.classList.remove('tab-nav-settling')
+    nav.querySelectorAll('.nav-swipe-preview').forEach((item) => {
+      item.classList.remove('nav-swipe-preview')
+    })
+    currentItem.style.setProperty('--nav-drag-shift', `${shift}px`)
+    currentItem.style.setProperty('--nav-drag-scale', `${1 + progress * 0.16} 1`)
+    currentItem.style.setProperty('--nav-drag-progress', String(progress))
+    currentItem.style.transformOrigin = direction > 0 ? 'left center' : 'right center'
+    if (nextItem) nextItem.classList.add('nav-swipe-preview')
+    if (nextItem) {
+      nextItem.style.setProperty('--nav-preview-alpha', String(progress * 0.22))
+      nextItem.style.setProperty('--nav-preview-scale', String(1 + progress * 0.05))
+      nextItem.style.setProperty('--nav-preview-y', `${-3 * progress}px`)
+    }
+  }
+
+  const finishSwipe = (x, y) => {
+    if (!touchStart) {
+      touchStart = undefined
+      return
+    }
+
+    const start = touchStart
+    const deltaX = x - start.x
+    const deltaY = y - start.y
+    if (Math.abs(deltaX) < 64 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.25) {
+      settleSwipe()
+      return
+    }
+    if (!changeTab(deltaX < 0 ? 1 : -1, x, y, true)) settleSwipe()
+  }
+
+  const handleTouchStart = (event) => {
+    if (event.touches.length !== 1) {
+      touchStart = undefined
+      return
+    }
+    startSwipe(
+      event.target,
+      event.touches[0].clientX,
+      event.touches[0].clientY,
+      root,
+    )
+  }
+
+  const handleTouchEnd = (event) => {
+    if (event.changedTouches.length !== 1) {
+      touchStart = undefined
+      return
+    }
+    finishSwipe(event.changedTouches[0].clientX, event.changedTouches[0].clientY)
+  }
+
+  const handleTouchMove = (event) => {
+    if (!touchStart || event.touches.length !== 1) return
+    const deltaX = event.touches[0].clientX - touchStart.x
+    const deltaY = event.touches[0].clientY - touchStart.y
+    if (Math.abs(deltaX) > 12 && Math.abs(deltaX) > Math.abs(deltaY) * 1.15) {
+      event.preventDefault()
+    }
+    updateSwipeDrag(event.touches[0].clientX, event.touches[0].clientY)
+  }
+
+  const handleWheel = (event) => {
+    const deltaX = event.shiftKey && Math.abs(event.deltaX) < 1 ? event.deltaY : event.deltaX
+    const deltaY = event.shiftKey && Math.abs(event.deltaX) < 1 ? 0 : event.deltaY
+    if (wheelLocked || Math.abs(deltaX) <= Math.abs(deltaY) * 1.15) return
+    if (!(event.target instanceof Element)) return
+    const surface = event.target.closest('#sc, #nv')
+    if (!surface || event.target.closest(ignoredSwipeTargets)) return
+    if (surface === scroll) {
+      for (let element = event.target; element && element !== scroll; element = element.parentElement) {
+        if (isHorizontalScrollContainer(element)) return
+      }
+    }
+
+    event.preventDefault()
+    wheelDelta += deltaX
+    if (Math.abs(wheelDelta) >= 45) {
+      changeTab(wheelDelta > 0 ? 1 : -1, event.clientX, event.clientY)
+      wheelDelta = 0
+      wheelLocked = true
+    }
+    window.clearTimeout(wheelTimer)
+    wheelTimer = window.setTimeout(() => {
+      wheelDelta = 0
+      wheelLocked = false
+    }, 250)
+  }
+
+  const handlePointerStart = (event) => {
+    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.button !== 0) return
+    startSwipe(event.target, event.clientX, event.clientY, root)
+  }
+
+  const handlePointerEnd = (event) => {
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
+    finishSwipe(event.clientX, event.clientY)
+  }
+
+  const handlePointerMove = (event) => {
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
+    updateSwipeDrag(event.clientX, event.clientY)
+  }
+
+  const handleNavClick = (event) => {
+    if (!suppressClick) return
+    if (Date.now() > suppressClick.until) {
+      suppressClick = undefined
+      return
+    }
+    if (
+      event.detail === 0 ||
+      Math.abs(event.clientX - suppressClick.x) > 32 ||
+      Math.abs(event.clientY - suppressClick.y) > 32
+    ) return
+    suppressClick = undefined
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+
+  const handleTouchCancel = () => {
+    settleSwipe()
+  }
+
+  root.addEventListener('touchstart', handleTouchStart, { passive: true, capture: true })
+  root.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true })
+  root.addEventListener('touchend', handleTouchEnd, { passive: true, capture: true })
+  root.addEventListener('touchcancel', handleTouchCancel, { passive: true, capture: true })
+  root.addEventListener('pointerdown', handlePointerStart, true)
+  root.addEventListener('pointermove', handlePointerMove, true)
+  root.addEventListener('pointerup', handlePointerEnd, true)
+  root.addEventListener('pointercancel', handleTouchCancel, true)
+  root.addEventListener('wheel', handleWheel, { passive: false, capture: true })
+  root.addEventListener('click', handleNavClick, true)
+
+  return () => {
+    root.removeEventListener('touchstart', handleTouchStart, true)
+    root.removeEventListener('touchmove', handleTouchMove, true)
+    root.removeEventListener('touchend', handleTouchEnd, true)
+    root.removeEventListener('touchcancel', handleTouchCancel, true)
+    root.removeEventListener('pointerdown', handlePointerStart, true)
+    root.removeEventListener('pointermove', handlePointerMove, true)
+    root.removeEventListener('pointerup', handlePointerEnd, true)
+    root.removeEventListener('pointercancel', handleTouchCancel, true)
+    root.removeEventListener('wheel', handleWheel, true)
+    root.removeEventListener('click', handleNavClick, true)
+    window.clearTimeout(wheelTimer)
+  }
+}
+
 function cleanTrackerMessage(value) {
   return String(value ?? '')
     .replace(/\p{Extended_Pictographic}/gu, '')
@@ -906,6 +1179,7 @@ function installLegacyApp(root) {
   if (!startup.test(originalScript)) throw new Error('Titik inisialisasi prototipe tidak ditemukan.')
 
   const cleanupHorizontalScrollPersistence = installHorizontalScrollPersistence(root)
+  const cleanupSwipeTabNavigation = installSwipeTabNavigation(root)
   window.__kkToday = localDateKey
   const script = document.createElement('script')
   script.textContent = originalScript
@@ -918,6 +1192,7 @@ function installLegacyApp(root) {
 
   return () => {
     cleanupHorizontalScrollPersistence()
+    cleanupSwipeTabNavigation()
     window.__kkCleanupSocial?.()
     delete window.__kkCleanupSocial
     addedScripts.forEach((element) => element.remove())
