@@ -267,13 +267,23 @@ function installSwipeTabNavigation(root) {
     return destinationTab
   }
 
-  const setNavBubble = (item, x = item?.offsetLeft, scale = 1) => {
+  const setNavBubble = (
+    item,
+    x = item?.offsetLeft,
+    scale = 1,
+    squash = 1,
+    tilt = 0,
+    gloss = 20,
+  ) => {
     if (!nav || !item || x === undefined) return
     nav.style.setProperty('--nav-bubble-x', `${x}px`)
     nav.style.setProperty('--nav-bubble-y', `${item.offsetTop}px`)
     nav.style.setProperty('--nav-bubble-width', `${item.offsetWidth}px`)
     nav.style.setProperty('--nav-bubble-height', `${item.offsetHeight}px`)
     nav.style.setProperty('--nav-bubble-scale', String(scale))
+    nav.style.setProperty('--nav-bubble-squash', String(squash))
+    nav.style.setProperty('--nav-bubble-tilt', `${tilt}deg`)
+    nav.style.setProperty('--nav-bubble-gloss', `${gloss}%`)
   }
 
   const readNavBubble = (item) => {
@@ -287,6 +297,9 @@ function installSwipeTabNavigation(root) {
       width: read('--nav-bubble-width', item.offsetWidth),
       height: read('--nav-bubble-height', item.offsetHeight),
       scale: read('--nav-bubble-scale', 1),
+      squash: read('--nav-bubble-squash', 1),
+      tilt: read('--nav-bubble-tilt', 0),
+      gloss: read('--nav-bubble-gloss', 20),
     }
   }
 
@@ -346,6 +359,9 @@ function installSwipeTabNavigation(root) {
         nav.style.setProperty('--nav-bubble-width', `${draggedBubble.width}px`)
         nav.style.setProperty('--nav-bubble-height', `${draggedBubble.height}px`)
         nav.style.setProperty('--nav-bubble-scale', String(draggedBubble.scale))
+        nav.style.setProperty('--nav-bubble-squash', String(draggedBubble.squash))
+        nav.style.setProperty('--nav-bubble-tilt', `${draggedBubble.tilt}deg`)
+        nav.style.setProperty('--nav-bubble-gloss', `${draggedBubble.gloss}%`)
         nav.classList.add('tab-nav-settling')
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => setNavBubble(activeItem))
@@ -408,7 +424,15 @@ function installSwipeTabNavigation(root) {
 
     nav.classList.add('tab-nav-dragging')
     nav.classList.remove('tab-nav-settling')
-    setNavBubble(currentItem, currentItem.offsetLeft + shift, 1 + progress * 0.16)
+    const gloss = deltaX < 0 ? 25 + progress * 55 : 75 - progress * 55
+    setNavBubble(
+      currentItem,
+      currentItem.offsetLeft + shift,
+      1 + progress * 0.23,
+      1 - progress * 0.1,
+      Math.sign(deltaX) * progress * 3.5,
+      gloss,
+    )
   }
 
   const finishSwipe = (x, y) => {

@@ -9245,7 +9245,7 @@ body.community-camera-open {
   border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 21px;
   background:
-    radial-gradient(120% 150% at 20% 0%, rgba(255, 255, 255, 0.58), transparent 70%),
+    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.58), transparent 70%),
     radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.24), transparent 65%),
     linear-gradient(145deg, rgba(93, 157, 255, 0.34), rgba(37, 99, 235, 0.22));
   box-shadow:
@@ -9255,14 +9255,16 @@ body.community-camera-open {
     inset 0 -1px 0 rgba(13, 57, 159, 0.18);
   backdrop-filter: blur(28px) saturate(220%);
   -webkit-backdrop-filter: blur(28px) saturate(220%);
-  scale: var(--nav-bubble-scale, 1) 1;
+  scale: var(--nav-bubble-scale, 1) var(--nav-bubble-squash, 1);
+  rotate: var(--nav-bubble-tilt, 0deg);
   transform-origin: center;
   transition:
     left 420ms cubic-bezier(0.16, 1, 0.3, 1),
     top 420ms cubic-bezier(0.16, 1, 0.3, 1),
     width 420ms cubic-bezier(0.16, 1, 0.3, 1),
     height 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    scale 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    scale 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    rotate 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 #prototype-root #nv > div {
@@ -9308,7 +9310,7 @@ body.community-camera-open {
 
 #prototype-root #ph.dk #nv::after {
   background:
-    radial-gradient(120% 150% at 20% 0%, rgba(255, 255, 255, 0.22), transparent 70%),
+    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.22), transparent 70%),
     radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.18), transparent 65%),
     linear-gradient(145deg, rgba(80, 145, 255, 0.34), rgba(30, 78, 170, 0.22));
   box-shadow:
@@ -9319,7 +9321,7 @@ body.community-camera-open {
 }
 
 #prototype-root #nv.tab-nav-dragging::after {
-  will-change: left, width, scale;
+  will-change: left, width, scale, rotate;
   transition: none;
 }
 
@@ -9329,7 +9331,8 @@ body.community-camera-open {
     top 420ms cubic-bezier(0.16, 1, 0.3, 1),
     width 420ms cubic-bezier(0.16, 1, 0.3, 1),
     height 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    scale 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    scale 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    rotate 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes nav-liquid-highlight {
