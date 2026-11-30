@@ -239,6 +239,34 @@ function installSwipeTabNavigation(root) {
     return Math.max(30, Math.min(44, itemWidth * 0.45))
   }
 
+  const getSwipeDestination = (deltaX) => {
+    const currentTab = Number(window.__kkState?.tab)
+    const currentItem = nav?.children[currentTab]
+    if (!nav || !currentItem) return currentTab
+
+    const currentCenter = currentItem.offsetLeft + currentItem.offsetWidth / 2
+    const firstItem = nav.children[0]
+    const lastItem = nav.children[nav.children.length - 1]
+    const firstCenter = firstItem.offsetLeft + firstItem.offsetWidth / 2
+    const lastCenter = lastItem.offsetLeft + lastItem.offsetWidth / 2
+    const destinationCenter = Math.max(
+      firstCenter,
+      Math.min(lastCenter, currentCenter + deltaX),
+    )
+
+    let destinationTab = currentTab
+    let nearestDistance = Infinity
+    Array.from(nav.children).forEach((item, index) => {
+      const center = item.offsetLeft + item.offsetWidth / 2
+      const distance = Math.abs(center - destinationCenter)
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        destinationTab = index
+      }
+    })
+    return destinationTab
+  }
+
   const startSwipe = (target, x, y, surface) => {
     if (!(target instanceof Element)) {
       touchStart = undefined
@@ -280,13 +308,35 @@ function installSwipeTabNavigation(root) {
     const nextTab = currentTab + direction
     if (!Number.isInteger(currentTab) || nextTab < 0 || nextTab >= tabCount) return false
 
+    const draggedRect = suppressClickAfter ? nav?.querySelector('.on')?.getBoundingClientRect() : null
     if (suppressClickAfter) suppressClick = { until: Date.now() + 400, x, y }
-    clearNavDrag()
     state.tab = nextTab
     window.R()
+    clearNavDrag()
     scroll.scrollTop = 0
     const activeItem = nav?.querySelector('.on')
     if (activeItem) {
+      if (draggedRect && nav) {
+        const targetRect = activeItem.getBoundingClientRect()
+        const shift =
+          draggedRect.left +
+          draggedRect.width / 2 -
+          targetRect.left -
+          targetRect.width / 2
+        const scale = draggedRect.width / targetRect.width
+        if (Math.abs(shift) > 1 || Math.abs(scale - 1) > 0.01) {
+          nav.classList.add('tab-nav-settling')
+          activeItem.style.setProperty('--nav-drag-shift', `${shift}px`)
+          activeItem.style.setProperty('--nav-drag-scale', `${scale} 1`)
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              activeItem.style.removeProperty('--nav-drag-shift')
+              activeItem.style.removeProperty('--nav-drag-scale')
+            })
+          })
+          window.setTimeout(() => nav.classList.remove('tab-nav-settling'), 460)
+        }
+      }
       activeItem.classList.add('pop')
       window.setTimeout(() => activeItem.classList.remove('pop'), 700)
     }
@@ -314,7 +364,7 @@ function installSwipeTabNavigation(root) {
     }
     window.setTimeout(() => {
       nav?.classList.remove('tab-nav-settling')
-    }, 260)
+    }, 460)
   }
 
   const settleSwipe = () => {
@@ -333,19 +383,19 @@ function installSwipeTabNavigation(root) {
     const currentTab = Number(state?.tab)
     if (!nav || !Number.isInteger(currentTab) || !tabCount) return
 
-    const direction = deltaX < 0 ? -1 : 1
-    const nextTab = currentTab + direction
     const currentItem = nav.children[currentTab]
-    const nextItem = nav.children[nextTab]
     if (!currentItem) return
     const progress = Math.min(1, Math.abs(deltaX) / getSwipeThreshold())
-    const atEdge = !nextItem
-    const shift = atEdge
-      ? deltaX * 0.16
-      : (nextItem.offsetLeft + nextItem.offsetWidth / 2 -
-          currentItem.offsetLeft -
-          currentItem.offsetWidth / 2) *
-        progress
+    const currentCenter = currentItem.offsetLeft + currentItem.offsetWidth / 2
+    const firstItem = nav.children[0]
+    const lastItem = nav.children[tabCount - 1]
+    const firstCenter = firstItem.offsetLeft + firstItem.offsetWidth / 2
+    const lastCenter = lastItem.offsetLeft + lastItem.offsetWidth / 2
+    const shift = Math.max(
+      firstCenter - currentCenter,
+      Math.min(lastCenter - currentCenter, deltaX),
+    )
+    const targetItem = nav.children[getSwipeDestination(deltaX)]
 
     nav.classList.add('tab-nav-dragging')
     nav.classList.remove('tab-nav-settling')
@@ -355,12 +405,12 @@ function installSwipeTabNavigation(root) {
     currentItem.style.setProperty('--nav-drag-shift', `${shift}px`)
     currentItem.style.setProperty('--nav-drag-scale', `${1 + progress * 0.16} 1`)
     currentItem.style.setProperty('--nav-drag-progress', String(progress))
-    currentItem.style.transformOrigin = direction > 0 ? 'left center' : 'right center'
-    if (nextItem) nextItem.classList.add('nav-swipe-preview')
-    if (nextItem) {
-      nextItem.style.setProperty('--nav-preview-alpha', String(progress * 0.22))
-      nextItem.style.setProperty('--nav-preview-scale', String(1 + progress * 0.05))
-      nextItem.style.setProperty('--nav-preview-y', `${-3 * progress}px`)
+    currentItem.style.transformOrigin = 'center center'
+    if (targetItem && targetItem !== currentItem) {
+      targetItem.classList.add('nav-swipe-preview')
+      targetItem.style.setProperty('--nav-preview-alpha', String(progress * 0.22))
+      targetItem.style.setProperty('--nav-preview-scale', String(1 + progress * 0.05))
+      targetItem.style.setProperty('--nav-preview-y', `${-3 * progress}px`)
     }
   }
 
@@ -373,14 +423,15 @@ function installSwipeTabNavigation(root) {
     const start = touchStart
     const deltaX = x - start.x
     const deltaY = y - start.y
-    if (
-      Math.abs(deltaX) < getSwipeThreshold() ||
-      Math.abs(deltaX) <= Math.abs(deltaY) * 1.05
-    ) {
+    if (Math.abs(deltaX) < getSwipeThreshold() || Math.abs(deltaX) <= Math.abs(deltaY) * 1.05) {
       settleSwipe()
       return
     }
-    if (!changeTab(deltaX < 0 ? -1 : 1, x, y, true)) settleSwipe()
+    const currentTab = Number(window.__kkState?.tab)
+    const targetTab = getSwipeDestination(deltaX)
+    if (targetTab === currentTab || !changeTab(targetTab - currentTab, x, y, true)) {
+      settleSwipe()
+    }
   }
 
   const handleTouchStart = (event) => {

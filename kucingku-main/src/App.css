@@ -9331,11 +9331,11 @@ body.community-camera-open {
 }
 
 #prototype-root #nv.tab-nav-settling > .on {
-  translate: 0 0;
-  scale: 1 1;
+  translate: var(--nav-drag-shift, 0px) 0;
+  scale: var(--nav-drag-scale, 1) 1;
   transition:
-    translate 460ms cubic-bezier(0.16, 1, 0.3, 1),
-    scale 460ms cubic-bezier(0.16, 1, 0.3, 1);
+    translate 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    scale 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 #prototype-root #nv > .nav-swipe-preview {
