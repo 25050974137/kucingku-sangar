@@ -333,7 +333,7 @@ function installSwipeTabNavigation(root) {
     const currentTab = Number(state?.tab)
     if (!nav || !Number.isInteger(currentTab) || !tabCount) return
 
-    const direction = deltaX < 0 ? 1 : -1
+    const direction = deltaX < 0 ? -1 : 1
     const nextTab = currentTab + direction
     const currentItem = nav.children[currentTab]
     const nextItem = nav.children[nextTab]
@@ -380,7 +380,7 @@ function installSwipeTabNavigation(root) {
       settleSwipe()
       return
     }
-    if (!changeTab(deltaX < 0 ? 1 : -1, x, y, true)) settleSwipe()
+    if (!changeTab(deltaX < 0 ? -1 : 1, x, y, true)) settleSwipe()
   }
 
   const handleTouchStart = (event) => {
