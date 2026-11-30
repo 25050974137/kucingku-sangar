@@ -533,6 +533,11 @@ function installSwipeTabNavigation(root) {
     updateSwipeDrag(event.clientX, event.clientY)
   }
 
+  const handlePointerCancel = (event) => {
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
+    settleSwipe()
+  }
+
   const handleNavClick = (event) => {
     if (suppressClick) {
       if (Date.now() > suppressClick.until) {
@@ -577,7 +582,7 @@ function installSwipeTabNavigation(root) {
   root.addEventListener('pointerdown', handlePointerStart, true)
   root.addEventListener('pointermove', handlePointerMove, true)
   root.addEventListener('pointerup', handlePointerEnd, true)
-  root.addEventListener('pointercancel', handleTouchCancel, true)
+  root.addEventListener('pointercancel', handlePointerCancel, true)
   root.addEventListener('wheel', handleWheel, { passive: false, capture: true })
   root.addEventListener('click', handleNavClick, true)
   window.requestAnimationFrame(() => setNavBubble(nav?.querySelector('.on')))
@@ -590,7 +595,7 @@ function installSwipeTabNavigation(root) {
     root.removeEventListener('pointerdown', handlePointerStart, true)
     root.removeEventListener('pointermove', handlePointerMove, true)
     root.removeEventListener('pointerup', handlePointerEnd, true)
-    root.removeEventListener('pointercancel', handleTouchCancel, true)
+    root.removeEventListener('pointercancel', handlePointerCancel, true)
     root.removeEventListener('wheel', handleWheel, true)
     root.removeEventListener('click', handleNavClick, true)
     navObserver?.disconnect()
