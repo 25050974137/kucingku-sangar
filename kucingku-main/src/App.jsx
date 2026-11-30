@@ -523,6 +523,19 @@ function installSwipeTabNavigation(root) {
     settleSwipe()
   }
 
+  const navObserver = nav ? new MutationObserver(() => {
+    if (nav.classList.contains('tab-nav-dragging') || nav.classList.contains('tab-nav-settling')) {
+      return
+    }
+    window.requestAnimationFrame(() => {
+      if (nav.classList.contains('tab-nav-dragging') || nav.classList.contains('tab-nav-settling')) {
+        return
+      }
+      setNavBubble(nav.querySelector('.on'))
+    })
+  }) : null
+  navObserver?.observe(nav, { childList: true })
+
   root.addEventListener('touchstart', handleTouchStart, { passive: true, capture: true })
   root.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true })
   root.addEventListener('touchend', handleTouchEnd, { passive: true, capture: true })
@@ -546,6 +559,7 @@ function installSwipeTabNavigation(root) {
     root.removeEventListener('pointercancel', handleTouchCancel, true)
     root.removeEventListener('wheel', handleWheel, true)
     root.removeEventListener('click', handleNavClick, true)
+    navObserver?.disconnect()
     window.clearTimeout(wheelTimer)
   }
 }
