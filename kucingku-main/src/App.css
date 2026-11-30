@@ -9207,8 +9207,8 @@ body.community-camera-open {
     inset 0 -2px 3px rgba(25, 35, 45, 0.08),
     inset 2px 0 3px rgba(255, 255, 255, 0.22),
     inset -2px 0 3px rgba(25, 35, 45, 0.04);
-  backdrop-filter: blur(12px) saturate(165%) contrast(1.03);
-  -webkit-backdrop-filter: blur(12px) saturate(165%) contrast(1.03);
+  backdrop-filter: blur(8px) saturate(150%) contrast(1.02);
+  -webkit-backdrop-filter: blur(8px) saturate(150%) contrast(1.02);
 }
 
 #prototype-root #nv::before,
@@ -9245,16 +9245,16 @@ body.community-camera-open {
   border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 21px;
   background:
-    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.58), transparent 70%),
-    radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.24), transparent 65%),
-    linear-gradient(145deg, rgba(93, 157, 255, 0.34), rgba(37, 99, 235, 0.22));
+    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.3), transparent 70%),
+    radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.12), transparent 65%),
+    linear-gradient(145deg, rgba(93, 157, 255, 0.2), rgba(37, 99, 235, 0.1));
   box-shadow:
-    0 10px 25px rgba(37, 99, 235, 0.28),
-    0 0 22px rgba(132, 178, 255, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.76),
-    inset 0 -1px 0 rgba(13, 57, 159, 0.18);
-  backdrop-filter: blur(28px) saturate(220%);
-  -webkit-backdrop-filter: blur(28px) saturate(220%);
+    0 10px 25px rgba(37, 99, 235, 0.18),
+    0 0 22px rgba(132, 178, 255, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(13, 57, 159, 0.12);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
   scale: var(--nav-bubble-scale, 1) var(--nav-bubble-squash, 1);
   rotate: var(--nav-bubble-tilt, 0deg);
   transform-origin: center;
@@ -9289,14 +9289,14 @@ body.community-camera-open {
 
 #prototype-root #ph.dk #nv {
   border-color: rgba(255, 255, 255, 0.2);
-  background: linear-gradient(145deg, rgba(31, 48, 82, 0.14), rgba(15, 27, 53, 0.08)) !important;
+  background: linear-gradient(145deg, rgba(31, 48, 82, 0.08), rgba(15, 27, 53, 0.04)) !important;
   box-shadow:
     0 16px 38px rgba(0, 0, 0, 0.38),
     0 0 36px rgba(93, 157, 255, 0.24),
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
     inset 0 -1px 0 rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(12px) saturate(165%) contrast(1.03);
-  -webkit-backdrop-filter: blur(12px) saturate(165%) contrast(1.03);
+  backdrop-filter: blur(8px) saturate(150%) contrast(1.02);
+  -webkit-backdrop-filter: blur(8px) saturate(150%) contrast(1.02);
 }
 
 #prototype-root #ph.dk #nv::before {
@@ -9310,14 +9310,14 @@ body.community-camera-open {
 
 #prototype-root #ph.dk #nv::after {
   background:
-    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.22), transparent 70%),
-    radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.18), transparent 65%),
-    linear-gradient(145deg, rgba(80, 145, 255, 0.34), rgba(30, 78, 170, 0.22));
+    radial-gradient(120% 150% at var(--nav-bubble-gloss, 20%) 0%, rgba(255, 255, 255, 0.14), transparent 70%),
+    radial-gradient(100% 140% at 100% 110%, rgba(145, 190, 255, 0.08), transparent 65%),
+    linear-gradient(145deg, rgba(80, 145, 255, 0.2), rgba(30, 78, 170, 0.1));
   box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.28),
-    0 0 18px rgba(93, 157, 255, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.62),
-    inset 0 -1px 0 rgba(8, 25, 67, 0.24);
+    0 10px 24px rgba(0, 0, 0, 0.2),
+    0 0 18px rgba(93, 157, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(8, 25, 67, 0.16);
 }
 
 #prototype-root #nv.tab-nav-dragging::after {
